@@ -71,26 +71,38 @@ describe("analyzePixels / diagnose — 見え方 (C01, C02)", () => {
 describe("diagnose — 容量・寸法・フレーム・未確認", () => {
   const ok = analyzePixels(square(28, 22, [145, 70, 255]), false);
 
-  it("Twitch の GIF は各ファイル 512KB、PNG は 1MB を上限にする (C04, C05 の前提)", () => {
-    expect(PLATFORM_LIMITS.twitch).toEqual({ pngMaxBytes: 1024 * 1024, gifMaxBytes: 512 * 1024, gifMaxFrames: 60 });
+  it("Twitch の GIF は各ファイル 512KB、PNG は 100KB を上限にする (C04, C05 の前提)", () => {
+    expect(PLATFORM_LIMITS.twitch).toEqual({ pngMaxBytes: 100 * 1024, gifMaxBytes: 512 * 1024, gifMaxFrames: 60 });
     const over = diagnose({ ...base, format: "gif", frameCount: 20, findings: ok, files: [{ size: 28, bytes: 30_000 }, { size: 56, bytes: 200_000 }, { size: 112, bytes: 600_000 }] });
     expect(byId(over, "bytes")?.state).toBe("warn");
     expect(byId(over, "bytes")?.detail).toContain("112px");
     expect(byId(over, "bytes")?.detail).not.toContain("56px");
     const within = diagnose({ ...base, format: "gif", frameCount: 20, findings: ok, files: files(500_000) });
     expect(byId(within, "bytes")?.state).toBe("ok");
-    // 同じ 600KB でも PNG は 1MB 以内
-    expect(byId(diagnose({ ...base, findings: ok, files: files(600_000) }), "bytes")?.state).toBe("ok");
+    // PNG は 100KB
+    expect(byId(diagnose({ ...base, findings: ok, files: files(90_000) }), "bytes")?.state).toBe("ok");
+    expect(byId(diagnose({ ...base, findings: ok, files: files(120_000) }), "bytes")?.state).toBe("warn");
   });
 
-  it("上限を確認していないサービスでは容量・フレーム数を出さない (C04)", () => {
-    for (const platform of ["discord", "7tv", "bttv", "ffz"] as const) {
+  it("上限を確認していないサービス・項目は出さない (C04)", () => {
+    const run = (platform: "discord" | "7tv" | "bttv" | "ffz", bytes: number) => {
       const sizes = platform === "7tv" ? [32, 64, 96, 128] : platform === "bttv" ? [28, 56, 112] : [32, 64, 128];
-      const items = diagnose({ ...base, platform, format: "gif", frameCount: 20, findings: ok, files: sizes.map((size) => ({ size, bytes: 9_000_000 })) });
+      return diagnose({ ...base, platform, format: "gif", frameCount: 20, findings: ok, files: sizes.map((size) => ({ size, bytes })) });
+    };
+    for (const platform of ["bttv", "ffz"] as const) {
+      const items = run(platform, 9_000_000);
       expect(byId(items, "bytes")).toBeUndefined();
       expect(byId(items, "frames")).toBeUndefined();
       expect(byId(items, "dimensions")?.state).toBe("ok");
     }
+    // Discord: 256KB。フレーム数の上限は公式に記載がないので出さない
+    expect(byId(run("discord", 300_000), "bytes")?.state).toBe("warn");
+    expect(byId(run("discord", 200_000), "bytes")?.state).toBe("ok");
+    expect(byId(run("discord", 200_000), "frames")).toBeUndefined();
+    // 7TV: 7MB・1000 フレーム
+    expect(byId(run("7tv", 6_000_000), "bytes")?.state).toBe("ok");
+    expect(byId(run("7tv", 8_000_000), "bytes")?.state).toBe("warn");
+    expect(byId(run("7tv", 1000), "frames")?.state).toBe("ok");
   });
 
   it("フレーム数: 上限超過は注意、数えていない素材は未確認、PNG では出さない", () => {

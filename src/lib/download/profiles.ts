@@ -25,13 +25,26 @@ export const EXPORT_PROFILES: Record<Platform, { sizes: readonly number[]; forma
 /**
  * 登録時の上限（docs/14 §C-2 / C04）。公式ドキュメントで確認できた値だけを置く。
  * ここに無いサービス・項目は、登録前チェックに出さない（推測で警告しない）。
+ * 確認日はすべて 2026-12-10。
  *
- * Twitch — 確認日 2026-12-10
+ * Twitch
  *   https://help.twitch.tv/s/article/emote-guidelines （Emote Formatting & Instant Emote Upload Requirements）
  *   https://help.twitch.tv/s/article/animated-emotes
+ *   https://help.twitch.tv/s/article/subscriber-emote-guide
  *   このツールは 28 / 56 / 112px を個別に出力する（= manual mode）。
- *   静止画 PNG: 1MB 以内。アニメ GIF: manual mode は各ファイル 512KB 以内（1MB は auto-resize の 1 枚アップロード時）、60 フレーム以内。
- * Discord / 7TV / BTTV / FFZ — 未確認（値を置かない）。
+ *   アニメ GIF: manual mode は各ファイル 512KB 以内（1MB は auto-resize の 1 枚アップロード時）、60 フレーム以内。
+ *   静止画 PNG: Emote Guidelines は「1MB 以内」、Subscriber Emote Guide は manual mode の 3 枚を「各 100KB 未満」と書いており
+ *   食い違う。厳しいほうの 100KB を採る（112px の PNG が 100KB を超えることは通常ない）。
+ * Discord
+ *   https://support.discord.com/hc/en-us/articles/360036479811-How-to-Add-Custom-Emojis-on-Discord
+ *   「Emojis must be under 256KB」。アニメも同じ。フレーム数の上限は記載なし（置かない）。
+ * 7TV
+ *   https://help.7tv.app/en/articles/11069712-how-to-upload-an-emote-to-7tv
+ *   Max Size 7MB、アニメは 1000 フレームまで。
+ * FFZ
+ *   https://www.frankerfacez.com/emoticons/submit … 形式と寸法のみ記載。容量・フレーム数の記載なし（置かない）。
+ * BTTV
+ *   アップロード画面はログインが必要で、公開の公式記載を確認できなかった（置かない）。
  */
 export interface PlatformLimits {
   pngMaxBytes?: number;
@@ -39,7 +52,9 @@ export interface PlatformLimits {
   gifMaxFrames?: number;
 }
 export const PLATFORM_LIMITS: Partial<Record<Platform, PlatformLimits>> = {
-  twitch: { pngMaxBytes: 1024 * 1024, gifMaxBytes: 512 * 1024, gifMaxFrames: 60 },
+  twitch: { pngMaxBytes: 100 * 1024, gifMaxBytes: 512 * 1024, gifMaxFrames: 60 },
+  discord: { pngMaxBytes: 256 * 1024, gifMaxBytes: 256 * 1024 },
+  "7tv": { pngMaxBytes: 7 * 1024 * 1024, gifMaxBytes: 7 * 1024 * 1024, gifMaxFrames: 1000 },
 };
 
 /** Twitch subscriber badge: PNG only. */

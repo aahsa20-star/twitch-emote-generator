@@ -8,7 +8,12 @@ import { buildExportPlan, dataUrlBytes, defaultExportFormat, formatBytes, PLATFO
 import { savePlanKey, type OutputCondition } from "@/lib/ui/save-state";
 import { renderBadge } from "@/lib/canvasPipeline";
 import type { BadgeSettings, EmoteConfig, EmoteVariant, ExportMode, PartialEmoteConfig } from "@/types/emote";
-import RegistrationChecks from "./RegistrationChecks";
+import RegistrationChecks, { type LightenUiState } from "./RegistrationChecks";
+import RegistrationGuide from "./RegistrationGuide";
+import { PLATFORM_LIMITS } from "@/lib/download/profiles";
+import { decodeGifFrames, lightenGif } from "@/lib/gif/lighten";
+import { encodeGifFrames } from "@/lib/gif/encode";
+import { loopCountToRepeat } from "@/lib/gif/animatedEncoder";
 import { FRAME_COUNT } from "@/lib/animations";
 import SaveActions, { type SaveOutcome } from "./DownloadButton";
 import { useIsIOS } from "@/lib/ui/platform";
@@ -29,6 +34,8 @@ interface ExportPanelProps {
   selectionLabel: string;
   animationType: string;
   isAnimatedSource: boolean;
+  /** GIF・動画素材のコマ数（固定アニメーションのときは使わない）。 */
+  sourceFrameCount?: number;
   badgeSettings: BadgeSettings;
   bgRemovedCanvas: HTMLCanvasElement | null;
   onBeforeDownload?: DownloadGate;
@@ -53,7 +60,23 @@ export default function ExportPanel(p: ExportPanelProps) {
   const isIOS = useIsIOS();
   const { access } = useAccess();
   const locked = p.locked === true;
-  const hasAnimatedOutput = p.variants.some((v) => !!v.animatedBlob);
+  // docs/14 §C-3「軽くする」: 軽くした GIF は、その出力（p.variants の同一性）に対してだけ有効。
+  // 設定を変えて出力が作り直されたら自動的に捨てられる。
+  const [lightened, setLightened] = useState<{ source: EmoteVariant[]; variants: EmoteVariant[]; text: string; frames: number | null } | null>(null);
+  const [lightenRun, setLightenRun] = useState<{ source: EmoteVariant[]; state: LightenUiState } | null>(null);
+  const sourceVariants = p.variants;
+  const sourceRef = useRef(sourceVariants);
+  useEffect(() => {
+    sourceRef.current = sourceVariants;
+  }, [sourceVariants]);
+  const activeLight = lightened && lightened.source === sourceVariants ? lightened : null;
+  const variants = activeLight ? activeLight.variants : sourceVariants;
+  const lightenState: LightenUiState = activeLight
+    ? { status: "done", text: activeLight.text }
+    : lightenRun && lightenRun.source === sourceVariants
+      ? lightenRun.state
+      : { status: "idle" };
+  const hasAnimatedOutput = variants.some((v) => !!v.animatedBlob);
   const [formatChoice, setFormatChoice] = useState<ExportFormat | null>(null);
   const [assetType, setAssetType] = useState<AssetType>("emote");
   const [statusFor, setStatusFor] = useState<{ key: string; text: string } | null>(null);
@@ -70,12 +93,12 @@ export default function ExportPanel(p: ExportPanelProps) {
         platform: p.exportMode,
         assetType: effectiveAsset,
         format,
-        variants: p.variants.map((v) => ({ size: v.size, gifBytes: v.animatedBlob?.size ?? null, pngBytes: dataUrlBytes(v.staticDataUrl) })),
+        variants: variants.map((v) => ({ size: v.size, gifBytes: v.animatedBlob?.size ?? null, pngBytes: dataUrlBytes(v.staticDataUrl) })),
       }),
-    [p.exportMode, effectiveAsset, format, p.variants],
+    [p.exportMode, effectiveAsset, format, variants],
   );
 
-  const largest = useMemo(() => (p.variants.length ? p.variants.reduce((a, b) => (a.size > b.size ? a : b)) : null), [p.variants]);
+  const largest = useMemo(() => (variants.length ? variants.reduce((a, b) => (a.size > b.size ? a : b)) : null), [variants]);
 
   // Badge preview = the same render the save uses (largest badge size).
   const badgePreview = useMemo(() => {
@@ -116,7 +139,55 @@ export default function ExportPanel(p: ExportPanelProps) {
 
   const hasText = !!(p.config.text.customText.trim() || p.config.text.preset);
   // 固定アニメーションは FRAME_COUNT コマ。GIF・動画素材のコマ数は数えていない（未確認にする）。
-  const frameCount = p.isAnimatedSource ? null : p.animationType !== "none" ? FRAME_COUNT : null;
+  const baseFrameCount = p.isAnimatedSource ? (p.sourceFrameCount && p.sourceFrameCount > 0 ? p.sourceFrameCount : null) : p.animationType !== "none" ? FRAME_COUNT : null;
+  const frameCount = activeLight?.frames ?? baseFrameCount;
+
+  const gifLimit = PLATFORM_LIMITS[plan.platform]?.gifMaxBytes;
+  const runLighten = async () => {
+    if (gifLimit === undefined || p.condition !== "current") return;
+    const source = sourceVariants;
+    const wanted = new Set(plan.files.map((f) => f.size));
+    const stillCurrent = () => sourceRef.current === source;
+    setLightenRun({ source, state: { status: "working" } });
+    try {
+      const repeat = p.isAnimatedSource ? loopCountToRepeat(p.config.animatedLoopCount) : 0;
+      const next: EmoteVariant[] = [];
+      const notes: string[] = [];
+      let maxFrames: number | null = null;
+      for (const v of source) {
+        const blob = v.animatedBlob;
+        if (!blob || !wanted.has(v.size) || blob.size <= gifLimit) {
+          next.push(v);
+          continue;
+        }
+        const frames = decodeGifFrames(await blob.arrayBuffer());
+        const r = await lightenGif(frames, gifLimit, async (f, o) => (await encodeGifFrames(f, o)).bytes, { repeat, isCancelled: () => !stillCurrent() });
+        if (!stillCurrent()) return;
+        if (!r.ok) {
+          setLightenRun({
+            source,
+            state: {
+              status: "failed",
+              text: `${v.size}px は ${formatBytes(r.smallest)} までしか軽くできず、上限 ${formatBytes(gifLimit)} に収まりませんでした。元のままにしています。動きを単純なものに変えるか、PNG での保存を検討してください。`,
+            },
+          });
+          return;
+        }
+        next.push({ ...v, animatedBlob: new Blob([r.bytes as BlobPart], { type: "image/gif" }) });
+        notes.push(`${v.size}px: ${formatBytes(blob.size)} → ${formatBytes(r.bytes.byteLength)}（${r.step.label}）`);
+        maxFrames = Math.max(maxFrames ?? 0, r.frameCount);
+      }
+      if (!stillCurrent()) return;
+      if (notes.length === 0) {
+        setLightenRun(null);
+        return;
+      }
+      setLightened({ source, variants: next, text: `軽くしました。${notes.join("、")}。見本で仕上がりを確認してください。`, frames: maxFrames === null ? null : Math.max(maxFrames, 0) });
+      setLightenRun(null);
+    } catch {
+      if (stillCurrent()) setLightenRun({ source, state: { status: "failed", text: "軽くする処理に失敗しました。元のままにしています。" } });
+    }
+  };
   const title = plan.assetType === "badge" ? "サブスクバッジ" : p.selectionLabel;
   const animEntry = ANIMATION_LIST.find((a) => a.id === p.animationType);
   const shareImage = plan.assetType === "badge" ? badgePreview : largest?.staticDataUrl ?? null;
@@ -226,7 +297,16 @@ export default function ExportPanel(p: ExportPanelProps) {
           )}
           {plan.assetType === "badge" && <p className="text-[11px] text-studio-muted mt-1.5">バッジは PNG のみです。</p>}
           {plan.assetType === "emote" && (
-            <RegistrationChecks plan={plan} condition={p.condition} variants={p.variants} config={p.config} hasText={hasText} frameCount={frameCount} onConfigChange={p.onConfigChange} />
+            <RegistrationChecks
+              plan={plan}
+              condition={p.condition}
+              variants={variants}
+              config={p.config}
+              hasText={hasText}
+              frameCount={frameCount}
+              onConfigChange={p.onConfigChange}
+              lighten={{ state: lightenState, onRun: runLighten, onUndo: () => setLightened(null) }}
+            />
           )}
 
           {locked && (
@@ -254,7 +334,7 @@ export default function ExportPanel(p: ExportPanelProps) {
               plan={plan}
               planKey={planKey}
               condition={p.condition}
-              variants={p.variants}
+              variants={variants}
               badgeSettings={p.badgeSettings}
               bgRemovedCanvas={p.bgRemovedCanvas}
               onBeforeDownload={p.onBeforeDownload}
@@ -277,6 +357,7 @@ export default function ExportPanel(p: ExportPanelProps) {
               <ShareRow imageDataUrl={shareImage} />
             </div>
           )}
+          {plan.assetType === "emote" && <RegistrationGuide platform={plan.platform} format={plan.format} saved={!!saved} />}
 
           <details className="mt-5 pt-4 border-t border-[#3b3543] text-[12px]">
             <summary className="cursor-pointer min-h-[34px] text-[#ddd5e8]">iPhone での保存方法</summary>

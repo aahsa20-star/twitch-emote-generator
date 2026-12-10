@@ -109,7 +109,9 @@ PREVIEW_FIRST_ENABLED # 体験先行（default false、本番で true 明示）�
 
 ## 登録サポート（docs/14 §C、第 1 段）
 - **登録前チェック**: `RegistrationChecks.tsx`（保存画面）+ 純関数 `src/lib/registration/diagnose.ts`（`analyzePixels` / `diagnose` / `fixPatch`）。状態は 問題なし / 注意 / 未確認。出力が current でないときは未確認にし、推測値を出さない。保存は妨げない
-- **上限値は `src/lib/download/profiles.ts` の `PLATFORM_LIMITS` だけに置く**。公式ドキュメントで確認できた値のみ（出典 URL と確認日をコメントに書く）。未確認のサービス・項目は表示しない。現在は Twitch のみ（PNG 1MB、GIF は manual mode で各 512KB・60 フレーム）
+- **上限値は `src/lib/download/profiles.ts` の `PLATFORM_LIMITS` だけに置く**。公式ドキュメントで確認できた値のみ（出典 URL と確認日をコメントに書く）。未確認のサービス・項目は表示しない。現在は Twitch（PNG 100KB、GIF は manual mode で各 512KB・60 フレーム）、Discord（256KB）、7TV（7MB・1000 フレーム）。BTTV / FFZ は容量の公式記載が無く未設定
+- **軽くする**（docs/14 §C-3）: `src/lib/gif/lighten.ts`（純関数、`LIGHTEN_STEPS` の順に試す）。生成済み GIF を読み直して作り直すだけで、生成パイプラインには触らない。結果は `ExportPanel` が `p.variants` の同一性に結び付けて保持し、出力が作り直されたら捨てる。上限に収まらないときは成功と表示しない
+- **登録ガイド**（docs/14 §C-5）: 文面は `src/lib/registration/guides.ts` だけに置く（公式ページで確認できた手順のみ、出典付き）。リンクは一般の入口で、利用者の ID・ログイン名を URL に入れない
 - **直す操作は設定を 1 か所だけ変える**（`fixPatch` が patch と undo を返す）。複数の設定を同時に変える「おまかせ修正」にしない
 - **チャットでの見え方**: `ChatPreview.tsx`（できあがりの実寸列の下）。暗・明を同時に表示。生成済みの最小サイズの出力を使い回し、追加の生成をしない。各サービスのロゴ・画面素材・実在の名前は使わない
 - 既存の `checkVisibility`（`src/lib/visibilityChecker.ts`、最初の 1 件だけ返す）は互換のため残している
