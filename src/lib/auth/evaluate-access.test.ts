@@ -12,6 +12,7 @@ const flags = (o: Partial<FeatureFlags> = {}): FeatureFlags => ({
   FOLLOW_AUTH_ENABLED: true,
   PREMIUM_LOCK_ENABLED: true,
   DOWNLOAD_LOCK_ENABLED: true,
+  PREVIEW_FIRST_ENABLED: false,
   ...o,
 });
 
@@ -211,5 +212,45 @@ describe("evaluateAccess — flags (A17)", () => {
 
   it("SITE_LOCK_ENABLED=false without grant → trial tier", () => {
     expect(evaluateAccess(base({ flags: flags({ SITE_LOCK_ENABLED: false }) })).tier).toBe("trial");
+  });
+});
+
+describe("evaluateAccess — preview tier (docs/14 §A)", () => {
+  it("PREVIEW_FIRST_ENABLED off (default) → locked, exactly as before", () => {
+    const s = evaluateAccess(base());
+    expect(s.tier).toBe("locked");
+  });
+
+  it("PREVIEW_FIRST_ENABLED on + no grant → preview, and never a grant", () => {
+    const s = evaluateAccess(base({ flags: flags({ PREVIEW_FIRST_ENABLED: true }) }));
+    expect(s.tier).toBe("preview");
+    expect(s.isUnlocked).toBe(false);
+    expect(s.grants).toEqual([]);
+    expect(s.siteGateEnabled).toBe(true);
+  });
+
+  it("a logged-in non-follower stays in preview (not unlocked)", () => {
+    const s = evaluateAccess(
+      base({
+        flags: flags({ PREVIEW_FIRST_ENABLED: true }),
+        identity: authed(),
+        follower: { lastOutcome: "not-following", checkedAt: NOW - H, attemptedAt: NOW - H, broadcasterId: BID, userId: "u1", lastAttemptOutcome: "not-following" },
+      }),
+    );
+    expect(s.tier).toBe("preview");
+    expect(s.isUnlocked).toBe(false);
+    expect(s.followerStatus).toBe("not-following");
+  });
+
+  it("any grant wins over preview", () => {
+    const f = flags({ PREVIEW_FIRST_ENABLED: true });
+    expect(evaluateAccess(base({ flags: f, passphrase: { valid: true, expiresAt: NOW + H } })).tier).toBe("unlocked");
+    expect(evaluateAccess(base({ flags: f, identity: authed(), follower: following(H) })).tier).toBe("unlocked");
+    expect(evaluateAccess(base({ flags: flags({ PREVIEW_FIRST_ENABLED: true, TRIAL_MODE_ENABLED: false }) })).tier).toBe("unlocked");
+  });
+
+  it("SITE_LOCK_ENABLED=false keeps the legacy trial tier whatever the preview flag is", () => {
+    const s = evaluateAccess(base({ flags: flags({ SITE_LOCK_ENABLED: false, PREVIEW_FIRST_ENABLED: true }) }));
+    expect(s.tier).toBe("trial");
   });
 });

@@ -5,7 +5,7 @@ import type { FeatureFlags } from "@/types/auth";
 
 const state: { session: Session | null; flags: FeatureFlags } = {
   session: null,
-  flags: { SITE_LOCK_ENABLED: true, TRIAL_MODE_ENABLED: true, FOLLOW_AUTH_ENABLED: true, PREMIUM_LOCK_ENABLED: true, DOWNLOAD_LOCK_ENABLED: true },
+  flags: { SITE_LOCK_ENABLED: true, TRIAL_MODE_ENABLED: true, FOLLOW_AUTH_ENABLED: true, PREMIUM_LOCK_ENABLED: true, DOWNLOAD_LOCK_ENABLED: true, PREVIEW_FIRST_ENABLED: false },
 };
 vi.mock("@/auth", () => ({ auth: async () => state.session }));
 vi.mock("@/lib/auth/feature-flags", () => ({ getFeatureFlags: () => state.flags }));
@@ -50,7 +50,7 @@ describe("POST /api/download-check (A13 / A14 / A05)", () => {
     process.env.PASSPHRASE_COOKIE_SECRET = SECRET;
     process.env.AUTH_TWITCH_BROADCASTER_ID = BID;
     state.session = null;
-    state.flags = { SITE_LOCK_ENABLED: true, TRIAL_MODE_ENABLED: true, FOLLOW_AUTH_ENABLED: true, PREMIUM_LOCK_ENABLED: true, DOWNLOAD_LOCK_ENABLED: true };
+    state.flags = { SITE_LOCK_ENABLED: true, TRIAL_MODE_ENABLED: true, FOLLOW_AUTH_ENABLED: true, PREMIUM_LOCK_ENABLED: true, DOWNLOAD_LOCK_ENABLED: true, PREVIEW_FIRST_ENABLED: false };
   });
   afterEach(() => {
     delete process.env.PASSPHRASE;
@@ -133,6 +133,25 @@ describe("POST /api/download-check (A13 / A14 / A05)", () => {
     expect((await POST(post({ platform: "twitch", files: [{ size: 28, format: "png" }] }))).status).toBe(200);
     expect((await POST(post({ platform: "twitch", files: [{ size: 56, format: "png" }] }))).status).toBe(403);
     expect((await POST(post({ platform: "discord", files: [{ size: 32, format: "png" }] }))).status).toBe(403);
+  });
+
+  it("PREVIEW_FIRST_ENABLED: the preview tier can save nothing — no trial allowance (docs/14 A03)", async () => {
+    state.flags = { ...state.flags, PREVIEW_FIRST_ENABLED: true };
+    for (const platform of PLATFORMS) {
+      for (const format of ["png", "gif"] as const) {
+        const res = await POST(post({ platform, assetType: "emote", files: EXPORT_PROFILES[platform].sizes.map((size) => ({ size, format })) }));
+        expect(res.status, `${platform}/${format}`).toBe(403);
+        expect(await res.json()).toMatchObject({ allowed: false, reason: "access-required", tier: "preview" });
+      }
+    }
+    expect((await POST(post({ platform: "twitch", files: [{ size: 28, format: "png" }] }))).status).toBe(403);
+    expect((await POST(post({ platform: "twitch", assetType: "badge", files: [{ size: 18, format: "png" }] }))).status).toBe(403);
+    // a logged-in non-follower is still refused
+    state.session = followerSession({ isFollower: false, followerStatus: "not-following", followAttemptOutcome: "not-following" });
+    expect((await POST(post({ platform: "twitch", files: [{ size: 28, format: "png" }] }))).status).toBe(403);
+    // unlocking works as before
+    state.session = null;
+    expect((await POST(post({ platform: "twitch", files: [{ size: 112, format: "gif" }] }, signedCookie()))).status).toBe(200);
   });
 
   it("FOLLOW_AUTH_ENABLED=false ignores follower evidence (A17)", async () => {

@@ -162,7 +162,16 @@ export function evaluateAccess(input: EvaluateAccessInput): AccessSnapshot {
   }
 
   const isUnlocked = grants.length > 0;
-  const tier: AccessTier = isUnlocked ? "unlocked" : flags.SITE_LOCK_ENABLED ? "locked" : "trial";
+  // docs/14 §A: "preview" only changes what is *shown* (the editor instead of
+  // SiteGate). It is never a grant: isUnlocked stays false and every save is
+  // refused by /api/download-check exactly as for "locked".
+  const tier: AccessTier = isUnlocked
+    ? "unlocked"
+    : flags.SITE_LOCK_ENABLED
+      ? flags.PREVIEW_FIRST_ENABLED
+        ? "preview"
+        : "locked"
+      : "trial";
 
   const scope = identity.scope ?? "";
   const needsReauth =

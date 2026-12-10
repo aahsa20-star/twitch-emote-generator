@@ -53,19 +53,23 @@ export default function AccessStatusPanel({ onOpenGate }: { onOpenGate: () => vo
     return (
       <div className="bg-gray-800/60 rounded-lg p-3 space-y-2">
         <p className="text-xs text-gray-300 font-medium">
-          {access.tier === "trial" ? "お試し版で使用中" : "解放が必要です"}
+          {access.tier === "trial" ? "お試し版で使用中" : access.tier === "preview" ? "お試し中（保存の手前まで使えます）" : "解放が必要です"}
         </p>
         <p className="text-[11px] text-gray-500 leading-snug">
-          {access.followEnabled
-            ? "Twitch で @datsusara_aki をフォロー、または合言葉で作成・保存が使えます。編集中の素材と設定はそのまま保持されます。"
-            : "合言葉で作成・保存が使えます。編集中の素材と設定はそのまま保持されます。"}
+          {access.tier === "preview"
+            ? access.followEnabled
+              ? "すでに @datsusara_aki をフォロー済みの方・合言葉をお持ちの方は、先に開いておくと保存までそのまま進めます。"
+              : "合言葉をお持ちの方は、先に開いておくと保存までそのまま進めます。"
+            : access.followEnabled
+              ? "Twitch で @datsusara_aki をフォロー、または合言葉で作成・保存が使えます。編集中の素材と設定はそのまま保持されます。"
+              : "合言葉で作成・保存が使えます。編集中の素材と設定はそのまま保持されます。"}
         </p>
         <button
           type="button"
           onClick={onOpenGate}
           className="w-full px-3 py-2 rounded bg-purple-600 hover:bg-purple-500 text-white text-xs font-medium transition-colors"
         >
-          解放する
+          {access.tier === "preview" ? "フォロー確認・合言葉入力" : "解放する"}
         </button>
       </div>
     );

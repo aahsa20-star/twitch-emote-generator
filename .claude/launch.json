@@ -4,8 +4,28 @@
     {
       "name": "dev",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "dev"],
+      "runtimeArgs": [
+        "run",
+        "dev"
+      ],
       "port": 3000
+    },
+    {
+      "name": "dev-preview-first",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "PREVIEW_FIRST_ENABLED=true",
+        "SITE_LOCK_ENABLED=true",
+        "PASSPHRASE=local-preview-test",
+        "PASSPHRASE_COOKIE_SECRET=local-only-cookie-secret-for-preview-test-0001",
+        "npx",
+        "next",
+        "dev",
+        "-p",
+        "3210",
+        "--webpack"
+      ],
+      "port": 3210
     }
   ]
 }

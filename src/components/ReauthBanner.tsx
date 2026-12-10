@@ -1,5 +1,6 @@
 "use client";
 
+import { stashBeforeSignin } from "@/lib/ui/work-stash";
 import { useEffect, useState } from "react";
 import { signIn } from "next-auth/react";
 
@@ -47,9 +48,12 @@ export default function ReauthBanner({
     }
   }, []);
 
-  const handleSignIn = () => {
+  const handleSignIn = async () => {
     // signIn redirects to Twitch with the up-to-date scope.
     // After redirect-back, JWT callback re-runs and isFollower is computed.
+    // docs/14 §A-4: park the current work first so it survives the round trip
+    // (best effort here — this banner has no room for a second confirmation).
+    await stashBeforeSignin();
     signIn("twitch");
   };
 
