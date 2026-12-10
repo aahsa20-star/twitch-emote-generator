@@ -14,7 +14,8 @@ import {
   TEXT_PRESETS,
   DEFAULT_BADGE_SETTINGS,
 } from "@/types/emote";
-import { removeBackground } from "@/lib/backgroundRemoval";
+import { refineRemovedBackground, removeBackground } from "@/lib/backgroundRemoval";
+import type { MaskVerdict } from "@/lib/canvas/refineMask";
 import { processEmote, processEmoteWithHiRes, processFrameWithBounds, computeUnionBounds, type Bounds } from "@/lib/canvasPipeline";
 import { generateGif } from "@/lib/gifEncoder";
 import { exportAsZip } from "@/lib/zipExporter";
@@ -73,6 +74,8 @@ export function useEmoteProcessor(
   /** 09 §2: a failed background removal stays visible until the user picks
    *  「元画像で続ける」 or 「再試行」 (no auto-dismiss). */
   const [bgRemovalFailed, setBgRemovalFailed] = useState(false);
+  /** How the background-removal mask turned out; "unreliable" asks the UI to say so. */
+  const [bgMaskVerdict, setBgMaskVerdict] = useState<MaskVerdict>("clean");
   const [gifSource, setGifSourceState] = useState<DecodedGif | null>(null);
   const [gifNotice, setGifNotice] = useState<string | null>(null);
   const [videoSource, setVideoSourceState] = useState<DecodedVideo | null>(null);
@@ -304,6 +307,7 @@ export function useEmoteProcessor(
 
       setStage("removing-background");
       setProgress(0);
+      setBgMaskVerdict("clean");
 
       try {
         const resultBlob = await removeBackground(origBlob, (p) => {
@@ -311,8 +315,22 @@ export function useEmoteProcessor(
         }, bgRemovalQuality);
         if (cancelled || bgRemovalCancelledRef.current) return;
 
+        // Illustrations often come back half-transparent inside the outline.
+        // Tidy that up; if tidying itself fails, use the model's result as is.
+        let finalBlob = resultBlob;
+        let verdict: MaskVerdict = "clean";
+        try {
+          const refined = await refineRemovedBackground(resultBlob, origBlob);
+          finalBlob = refined.blob;
+          verdict = refined.verdict;
+        } catch (err) {
+          console.error("Mask refinement failed:", err);
+        }
+        if (cancelled || bgRemovalCancelledRef.current) return;
+        setBgMaskVerdict(verdict);
+
         // Store bg-removed blob for BrushEditor, transition to brush-editing
-        setBgRemovedBlob(resultBlob);
+        setBgRemovedBlob(finalBlob);
         setStage("brush-editing");
       } catch (err) {
         console.error("Background removal failed:", err);
@@ -709,6 +727,7 @@ export function useEmoteProcessor(
     fileToCanvas,
     errorMessage,
     bgRemovalFailed,
+    bgMaskVerdict,
     requestedGen,
     outputGen,
     failedGen,

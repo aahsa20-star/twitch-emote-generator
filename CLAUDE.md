@@ -141,7 +141,7 @@ PREVIEW_FIRST_ENABLED # 体験先行（default false、本番で true 明示）�
 
 ## Canvas処理パイプライン
 ```
-画像アップロード → 背景透過 → ブラシ補正 → 224px中間Canvas
+画像アップロード → 背景透過 → 透明度を整える(refineMask) → ブラシ補正 → 224px中間Canvas
 → 2画像合成 → フチ取り → フレーム装飾 → テキスト(strokeText)
 → マルチステップ縮小(224→112→56→28) → USMシャープニング(≤56px)
 → PNG出力 / GIF出力
