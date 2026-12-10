@@ -116,6 +116,15 @@ PREVIEW_FIRST_ENABLED # 体験先行（default false、本番で true 明示）�
 - **チャットでの見え方**: `ChatPreview.tsx`（できあがりの実寸列の下）。暗・明を同時に表示。生成済みの最小サイズの出力を使い回し、追加の生成をしない。各サービスのロゴ・画面素材・実在の名前は使わない
 - 既存の `checkVisibility`（`src/lib/visibilityChecker.ts`、最初の 1 件だけ返す）は互換のため残している
 
+## セット作成（docs/14 §B）
+- 「編集する」の「1つ作る / セットで作る」。状態は `EmoteGenerator` が持ち（`makeMode` / `setItems`）、行き来しても消さない。「1つ作る」の体験・出力は変えない
+- **土台は「1つ作る」と同じ `config`**。項目の最終設定は `composeItemConfig(base, item)`（`src/lib/set/emote-set.ts`、純関数）= base → 項目の文字・動き → override。飾りを項目側に複製しない（全体変更が効かなくなる）
+- 出力は保存を押してから `src/lib/set/render.ts` が 1 項目ずつ既存の生成経路（`processEmote` / `generateGif`）で作る。新しい画像処理を足さない
+- 保存は `SetExportPanel.tsx`。項目ごとに `/api/download-check` を 1 回（`MAX_FILES_PER_REQUEST` は上げない）、1 つでも拒否なら ZIP を作らない。`setOutputKey` が変わったら準備を中止し、古い出力を保存しない
+- ZIP の構成は `planSetFiles` / `setZipPath`（`{別名}/{別名}_{サイズ}.{形式}`、動きなしは PNG）
+- 選べない場合: GIF・動画素材、trial（理由を表示）。iOS はセットの ZIP 保存を実機確認するまで出さない
+- 未実装: B-7 バッジの段階セット、ログイン往復でのセット内容の引き継ぎ、セットへの登録前チェック
+
 ## DB テーブル
 なし。2026-09（コミット A）で Supabase を撤去。旧テーブル（templates / likes / custom_animations / animation_likes / animation_reports / ai_animation_logs）のデータは旧プロジェクトに残存している可能性があるが、アプリからは接続しない。
 
