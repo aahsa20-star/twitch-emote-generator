@@ -634,6 +634,8 @@ export default function EmoteGenerator({ registerBrandHandler }: { registerBrand
             bgRemovedCanvas={bgRemovedCanvas}
             onBeforeDownload={onBeforeDownload}
             onBack={() => goToStep(3)}
+            config={config}
+            onConfigChange={updateConfig}
             locked={previewLocked}
             onUnlock={() => openGate("lock_modal", variants.find((v) => v.size === 28)?.staticDataUrl)}
           />

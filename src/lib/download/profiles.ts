@@ -22,6 +22,26 @@ export const EXPORT_PROFILES: Record<Platform, { sizes: readonly number[]; forma
   ffz: { sizes: [32, 64, 128], formats: ["png", "gif"] },
 };
 
+/**
+ * 登録時の上限（docs/14 §C-2 / C04）。公式ドキュメントで確認できた値だけを置く。
+ * ここに無いサービス・項目は、登録前チェックに出さない（推測で警告しない）。
+ *
+ * Twitch — 確認日 2026-12-10
+ *   https://help.twitch.tv/s/article/emote-guidelines （Emote Formatting & Instant Emote Upload Requirements）
+ *   https://help.twitch.tv/s/article/animated-emotes
+ *   このツールは 28 / 56 / 112px を個別に出力する（= manual mode）。
+ *   静止画 PNG: 1MB 以内。アニメ GIF: manual mode は各ファイル 512KB 以内（1MB は auto-resize の 1 枚アップロード時）、60 フレーム以内。
+ * Discord / 7TV / BTTV / FFZ — 未確認（値を置かない）。
+ */
+export interface PlatformLimits {
+  pngMaxBytes?: number;
+  gifMaxBytes?: number;
+  gifMaxFrames?: number;
+}
+export const PLATFORM_LIMITS: Partial<Record<Platform, PlatformLimits>> = {
+  twitch: { pngMaxBytes: 1024 * 1024, gifMaxBytes: 512 * 1024, gifMaxFrames: 60 },
+};
+
 /** Twitch subscriber badge: PNG only. */
 export const BADGE_PROFILE = { platform: "twitch" as Platform, sizes: [18, 36, 72] as readonly number[], formats: ["png"] as readonly FileFormat[] };
 

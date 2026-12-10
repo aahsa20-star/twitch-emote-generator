@@ -7,7 +7,9 @@ import { ANIMATION_LIST } from "@/lib/animations/catalog";
 import { buildExportPlan, dataUrlBytes, defaultExportFormat, formatBytes, PLATFORM_LABELS, type ExportFormat } from "@/lib/ui/export-plan";
 import { savePlanKey, type OutputCondition } from "@/lib/ui/save-state";
 import { renderBadge } from "@/lib/canvasPipeline";
-import type { BadgeSettings, EmoteVariant, ExportMode } from "@/types/emote";
+import type { BadgeSettings, EmoteConfig, EmoteVariant, ExportMode, PartialEmoteConfig } from "@/types/emote";
+import RegistrationChecks from "./RegistrationChecks";
+import { FRAME_COUNT } from "@/lib/animations";
 import SaveActions, { type SaveOutcome } from "./DownloadButton";
 import { useIsIOS } from "@/lib/ui/platform";
 import { fieldLabel, inputCls, primaryBtn, secondaryBtn, textBtn } from "@/components/ui/classes";
@@ -34,9 +36,10 @@ interface ExportPanelProps {
   /** docs/14 §A: preview tier — show the unlock card where the save buttons go. */
   locked?: boolean;
   onUnlock?: () => void;
+  /** docs/14 §C-2: 登録前チェックの「直す操作」が設定を 1 か所変える。 */
+  config: EmoteConfig;
+  onConfigChange: (partial: PartialEmoteConfig) => void;
 }
-
-const TWITCH_GIF_LIMIT = 1024 * 1024;
 
 /**
  * Step 4 「保存する」 (09 §4): destination → format → sizes → primary action.
@@ -111,7 +114,9 @@ export default function ExportPanel(p: ExportPanelProps) {
   const setSaved = (o: SaveOutcome | null) => setSavedFor(o === null ? null : { key: planKeyRef.current, outcome: o });
   const setStatus = (text: string | null) => setStatusFor(text === null ? null : { key: planKeyRef.current, text });
 
-  const gifTooBig = plan.assetType === "emote" && plan.format === "gif" && plan.platform === "twitch" && plan.files.some((f) => f.bytes !== null && f.bytes > TWITCH_GIF_LIMIT);
+  const hasText = !!(p.config.text.customText.trim() || p.config.text.preset);
+  // 固定アニメーションは FRAME_COUNT コマ。GIF・動画素材のコマ数は数えていない（未確認にする）。
+  const frameCount = p.isAnimatedSource ? null : p.animationType !== "none" ? FRAME_COUNT : null;
   const title = plan.assetType === "badge" ? "サブスクバッジ" : p.selectionLabel;
   const animEntry = ANIMATION_LIST.find((a) => a.id === p.animationType);
   const shareImage = plan.assetType === "badge" ? badgePreview : largest?.staticDataUrl ?? null;
@@ -220,8 +225,8 @@ export default function ExportPanel(p: ExportPanelProps) {
             </p>
           )}
           {plan.assetType === "badge" && <p className="text-[11px] text-studio-muted mt-1.5">バッジは PNG のみです。</p>}
-          {gifTooBig && (
-            <p className="text-[11px] text-studio-warn mt-1.5">Twitch の上限（1MB）を超えるサイズがあります。フチを細くする・文字を短くするなどで軽くしてください。</p>
+          {plan.assetType === "emote" && (
+            <RegistrationChecks plan={plan} condition={p.condition} variants={p.variants} config={p.config} hasText={hasText} frameCount={frameCount} onConfigChange={p.onConfigChange} />
           )}
 
           {locked && (
