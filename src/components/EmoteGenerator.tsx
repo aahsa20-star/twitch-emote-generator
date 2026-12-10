@@ -8,6 +8,9 @@ import BrushEditor from "./BrushEditor";
 import SettingsPanel, { type EditorTool } from "./SettingsPanel";
 import PreviewArea from "./PreviewArea";
 import ExportPanel from "./ExportPanel";
+import SetBuilder from "./SetBuilder";
+import SetExportPanel from "./SetExportPanel";
+import { initialSetItems, SET_MAX_ENABLED, SET_MAX_ENABLED_LOW_MEMORY, type EmoteSetItem } from "@/lib/set/emote-set";
 import MobileDock from "./MobileDock";
 import StepNav from "./StepNav";
 import VideoFaceExtractor from "./VideoFaceExtractor";
@@ -28,7 +31,7 @@ import { outputCondition } from "@/lib/ui/save-state";
 import { validateGifFile } from "@/lib/gif/validate";
 import { createSelectionSequence } from "@/lib/ui/save-flow";
 import type { UploadKind } from "@/lib/upload/accept";
-import { primaryBtn, secondaryBtn, textBtn } from "@/components/ui/classes";
+import { chipBtn, chipBtnActive, primaryBtn, secondaryBtn, textBtn } from "@/components/ui/classes";
 import { isPreviewLocked } from "@/lib/canvas/watermark";
 import { STASH_VERSION, setStashCollector, takeWorkStash, type StashedFile, type WorkStash } from "@/lib/ui/work-stash";
 import { TWITCH_CHANNEL } from "./SiteGate";
@@ -162,6 +165,22 @@ export default function EmoteGenerator({ registerBrandHandler }: { registerBrand
   // docs/14 §A-3: 体験先行（preview）では編集機能は全部使える。保存できるかは
   // `access.isUnlocked` だけで決まり、ここでは変えない。
   const isPremium: boolean = access.isUnlocked || previewLocked;
+
+  // ---- docs/14 §B: 1つ作る / セットで作る ----
+  // どちらの状態も消さない（行き来しても設定とセットの中身は残る）。
+  const [makeMode, setMakeMode] = useState<"single" | "set">("single");
+  const [setItems, setSetItems] = useState<EmoteSetItem[]>(initialSetItems);
+  const [setMaxEnabled] = useState(() => {
+    const mem = typeof navigator === "undefined" ? undefined : (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
+    return typeof mem === "number" && mem <= 4 ? SET_MAX_ENABLED_LOW_MEMORY : SET_MAX_ENABLED;
+  });
+  const animatedSource = isGifSource || isVideoSource;
+  const setBlockedReason = animatedSource
+    ? "GIF・動画は素材そのものが動いているため、セットでは作れません。"
+    : !isPremium
+      ? "セットで作るには、フォローまたは合言葉が必要です。"
+      : null;
+  const setMode = makeMode === "set" && setBlockedReason === null;
   const needsReauth = access.followEnabled && access.needsReauth;
 
   // fix7: 2 層モーダル制御（軽量 = FeatureLockHint / 本格 = FollowGateModal）
@@ -567,10 +586,49 @@ export default function EmoteGenerator({ registerBrandHandler }: { registerBrand
             </div>
           )}
 
+          {/* docs/14 §B-2: 1つ作る / セットで作る（初期値は 1つ作る） */}
+          <div className="mb-4 flex flex-wrap items-center gap-2" role="group" aria-label="作り方">
+            <button type="button" aria-pressed={!setMode} onClick={() => setMakeMode("single")} className={`${chipBtn} ${!setMode ? chipBtnActive : ""}`}>1つ作る</button>
+            <button
+              type="button"
+              aria-pressed={setMode}
+              aria-disabled={setBlockedReason !== null}
+              onClick={() => {
+                if (setBlockedReason) {
+                  showNotice(setBlockedReason, "warn");
+                  return;
+                }
+                setMakeMode("set");
+              }}
+              className={`${chipBtn} ${setMode ? chipBtnActive : ""} ${setBlockedReason ? "opacity-50" : ""}`}
+            >
+              セットで作る
+            </button>
+            <span className="text-[11px] text-studio-muted">
+              {setBlockedReason ?? (setMode ? "文字と動きの違うエモートを、まとめて作ります。" : "同じ画像から、草・GG・ないす…をまとめて作れます。")}
+            </span>
+          </div>
+          <div hidden={!setMode} className="mb-4">
+            <SetBuilder
+              base={config}
+              items={setItems}
+              onItemsChange={setSetItems}
+              source={bgRemovedCanvas}
+              sub={subCanvas}
+              watermark={previewLocked}
+              maxEnabled={setMaxEnabled}
+              active={setMode && step === 3 && stage === "ready"}
+              onGoExport={() => goToStep(4)}
+            />
+            <p className="text-[11px] text-studio-muted mt-3">
+              ↓ ここから下は全体の設定です。「飾り」のフチ・フレームと「文字」のフォント・色は、セットの全部に反映されます（ここで選ぶ文字と動きは「1つ作る」用です）。
+            </p>
+          </div>
+
           {/* 12 §4: two columns from md with a 260px minimum sample column and a
               flexible inspector (fits 768px with the 24px outer padding). */}
-          <div className="grid grid-cols-1 md:grid-cols-[minmax(260px,.82fr)_minmax(0,1.18fr)] gap-4 lg:gap-6 items-start">
-            <div id="preview-area" className="md:sticky md:top-4 scroll-mt-4 min-w-0">
+          <div className={`grid grid-cols-1 ${setMode ? "" : "md:grid-cols-[minmax(260px,.82fr)_minmax(0,1.18fr)]"} gap-4 lg:gap-6 items-start`}>
+            <div id="preview-area" hidden={setMode} className="md:sticky md:top-4 scroll-mt-4 min-w-0">
               <PreviewArea
                 variants={variants}
                 stage={stage}
@@ -619,7 +677,22 @@ export default function EmoteGenerator({ registerBrandHandler }: { registerBrand
         )}
 
         {/* ---------- 4. 保存する ---------- */}
-        <div hidden={step !== 4}>
+        <div hidden={step !== 4 || !setMode}>
+          <SetExportPanel
+            base={config}
+            items={setItems}
+            source={bgRemovedCanvas}
+            sub={subCanvas}
+            watermark={previewLocked}
+            exportMode={exportMode}
+            onExportModeChange={setExportMode}
+            onBeforeDownload={onBeforeDownload}
+            onBack={() => goToStep(3)}
+            locked={previewLocked}
+            onUnlock={() => openGate("lock_modal", variants.find((v) => v.size === 28)?.staticDataUrl)}
+          />
+        </div>
+        <div hidden={step !== 4 || setMode}>
           <ExportPanel
             variants={variants}
             condition={condition}
