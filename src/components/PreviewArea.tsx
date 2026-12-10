@@ -7,6 +7,7 @@ import { renderBadge } from "@/lib/canvasPipeline";
 import { useAccess } from "@/components/providers/AccessProvider";
 import { applyPreviewWatermark, isPreviewLocked } from "@/lib/canvas/watermark";
 import { checkVisibility, type VisibilityResult } from "@/lib/visibilityChecker";
+import ChatPreview from "./ChatPreview";
 import { PLATFORM_LABELS } from "@/lib/ui/export-plan";
 import { primaryBtn, textBtn } from "@/components/ui/classes";
 
@@ -315,14 +316,7 @@ export default function PreviewArea({
             <img key={v.size} src={srcFor(v)} alt={`${v.size}px の実寸`} width={v.size} height={v.size} style={{ width: v.size, height: v.size, imageRendering: v.size <= 28 ? "pixelated" : "auto" }} draggable={false} />
           ))}
         </div>
-        {smallest && (
-          <div className="flex items-center gap-2 mt-2 text-[12px] min-h-[31px]">
-            <span className="font-semibold text-[#c4a4ee]">viewer_01</span>
-            <span>ないす！</span>
-            <img src={srcFor(smallest)} alt={`${smallest.size}px の実寸`} width={smallest.size} height={smallest.size} style={{ width: smallest.size, height: smallest.size }} draggable={false} />
-            <span className="text-[#c1aeed] text-[17px]" aria-hidden>♡</span>
-          </div>
-        )}
+        {smallest && <ChatPreview src={srcFor(smallest)} size={smallest.size} label={selectionLabel} />}
         {visibility && !visibility.ok && (
           <p className="mt-1.5 text-[11px] text-studio-warn">{visibility.message}</p>
         )}

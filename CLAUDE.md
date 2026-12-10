@@ -103,9 +103,16 @@ PREVIEW_FIRST_ENABLED # 体験先行（default false、本番で true 明示）�
 | 1 画像を選ぶ | `UploadPanel.tsx` / `lib/upload/accept.ts` / `lib/sampleImage.ts` | 主ボタン + D&D、形式・上限は定義から表示、HEIC は変換案内、エラーは閉じるまで残す、同梱サンプル |
 | 2 画像を整える | `AdjustView.tsx` / `ImageAdjustEditor.tsx` / `VideoTrimmer.tsx` | 切り取りは draft（元画像 `originalFile` から再調整）、背景の扱い（そのまま / 自動で消す + 精度）。「この範囲で使う / 調整せず使う」「変更を適用 / 変更せず戻る」 |
 | 3 編集する | `PreviewArea.tsx`（できあがり） / `SettingsPanel.tsx`（動き・文字・飾り・その他） / `settings/*` / `MobileDock.tsx` | 拡大見本（実寸とは呼ばない）+ 実寸列。動き: `lib/animations/picker.ts` の おすすめ 12 / すべて / お気に入り。GIF・動画は「再生」タブ。スマホは下部 dock |
-| 4 保存する | `ExportPanel.tsx` / `DownloadButton.tsx`（SaveActions） / `lib/ui/export-plan.ts` | 目的地 → 形式 → サイズ。サイズは download profiles から。全経路 `/api/download-check`。iOS は 準備する → 開く の 2 段階。共有は完了カードの任意ボタン |
+| 4 保存する | `ExportPanel.tsx` / `DownloadButton.tsx`（SaveActions） / `lib/ui/export-plan.ts` / `RegistrationChecks.tsx` | 目的地 → 形式 → 登録前チェック → サイズ。サイズは download profiles から。全経路 `/api/download-check`。iOS は 準備する → 開く の 2 段階。共有は完了カードの任意ボタン |
 
 補助: `StepNav.tsx`（工程ナビ、`lib/ui/steps.ts` の `canEnterStep`。未確定の候補があると工程 3/4 は不可）、素材の候補/確定は `lib/ui/source-state.ts` の reducer、保存可否は `lib/ui/save-state.ts`（hook の `requestedGen` / `outputGen` / `failedGen` が一致したときだけ current）、保存の非同期処理と選択番号は `lib/ui/save-flow.ts`（`runGuardedSave` は権限応答後・ZIP 後に要求世代と current を再確認、`createSelectionSequence` は GIF 検証の競合防止）、`StudioHeader.tsx`（ブランド・利用状態・使い方ダイアログ）、`components/ui/classes.ts`（共通クラス）、デザイントークンは `globals.css` の `--studio-*` と Tailwind の `studio.*`。
+
+## 登録サポート（docs/14 §C、第 1 段）
+- **登録前チェック**: `RegistrationChecks.tsx`（保存画面）+ 純関数 `src/lib/registration/diagnose.ts`（`analyzePixels` / `diagnose` / `fixPatch`）。状態は 問題なし / 注意 / 未確認。出力が current でないときは未確認にし、推測値を出さない。保存は妨げない
+- **上限値は `src/lib/download/profiles.ts` の `PLATFORM_LIMITS` だけに置く**。公式ドキュメントで確認できた値のみ（出典 URL と確認日をコメントに書く）。未確認のサービス・項目は表示しない。現在は Twitch のみ（PNG 1MB、GIF は manual mode で各 512KB・60 フレーム）
+- **直す操作は設定を 1 か所だけ変える**（`fixPatch` が patch と undo を返す）。複数の設定を同時に変える「おまかせ修正」にしない
+- **チャットでの見え方**: `ChatPreview.tsx`（できあがりの実寸列の下）。暗・明を同時に表示。生成済みの最小サイズの出力を使い回し、追加の生成をしない。各サービスのロゴ・画面素材・実在の名前は使わない
+- 既存の `checkVisibility`（`src/lib/visibilityChecker.ts`、最初の 1 件だけ返す）は互換のため残している
 
 ## DB テーブル
 なし。2026-09（コミット A）で Supabase を撤去。旧テーブル（templates / likes / custom_animations / animation_likes / animation_reports / ai_animation_logs）のデータは旧プロジェクトに残存している可能性があるが、アプリからは接続しない。
