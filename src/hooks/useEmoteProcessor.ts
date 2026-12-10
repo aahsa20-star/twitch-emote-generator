@@ -22,8 +22,19 @@ import { decodeGif, releaseDecodedGif, MAX_FRAMES, type DecodedGif } from "@/lib
 import { encodeAnimatedGif, applySpeedToDelays, loopCountToRepeat } from "@/lib/gif/animatedEncoder";
 import { GifEncodeCancelledError, GifEncodeError } from "@/lib/gif/encode";
 import { releaseDecodedVideo, type DecodedVideo } from "@/lib/video/decoder";
+import { applyPreviewWatermark } from "@/lib/canvas/watermark";
 
-export function useEmoteProcessor(exportMode: ExportMode = "twitch", subCanvas: HTMLCanvasElement | null = null) {
+export interface EmoteProcessorOptions {
+  /** docs/14 §A-5: draw the preview mark into every generated output. */
+  watermark?: boolean;
+}
+
+export function useEmoteProcessor(
+  exportMode: ExportMode = "twitch",
+  subCanvas: HTMLCanvasElement | null = null,
+  options: EmoteProcessorOptions = {},
+) {
+  const watermark = options.watermark === true;
   const [sourceFile, setSourceFile] = useState<File | null>(null);
   const [bgRemovedCanvas, setBgRemovedCanvas] = useState<HTMLCanvasElement | null>(null);
   const [skipBgRemoval, setSkipBgRemoval] = useState(false);
@@ -76,6 +87,10 @@ export function useEmoteProcessor(exportMode: ExportMode = "twitch", subCanvas: 
    *  source effect instead of parking, so the previous work is never cleared
    *  before the trim is confirmed. */
   const pendingVideoRef = useRef<{ file: File; decoded: DecodedVideo } | null>(null);
+  /** Prepared base image handed over together with its file (docs/14 §A-4):
+   *  adopted by the source effect instead of running background removal, so a
+   *  restored work keeps its brush edits. */
+  const pendingBaseRef = useRef<{ file: File; base: HTMLCanvasElement } | null>(null);
 
   // Load image as canvas (shared helper)
   const fileToCanvas = useCallback(async (file: File): Promise<HTMLCanvasElement> => {
@@ -163,6 +178,22 @@ export function useEmoteProcessor(exportMode: ExportMode = "twitch", subCanvas: 
       // they were its own — the preview goes back to "processing" until the
       // new base canvas exists.
       setBgRemovedCanvas(null);
+
+      // Restored work (docs/14 §A-4): the prepared base image comes with the
+      // file, so nothing is recomputed. The hand-over is consumed only once it
+      // has actually been adopted.
+      const pendingBase = pendingBaseRef.current;
+      if (pendingBase && pendingBase.file === sourceFile) {
+        setGifSource(null);
+        setGifNotice(null);
+        setVideoSource(null);
+        const orig = new Blob([await sourceFile!.arrayBuffer()], { type: sourceFile!.type });
+        if (cancelled) return;
+        pendingBaseRef.current = null;
+        setOriginalBlob(orig);
+        setBgRemovedCanvas(pendingBase.base);
+        return;
+      }
 
       // Video source: VideoTrimmer owns the decode (it needs user trim/fps
       // input first), so the hook just parks here. The trimmer calls
@@ -318,7 +349,7 @@ export function useEmoteProcessor(exportMode: ExportMode = "twitch", subCanvas: 
   // The generation advances exactly when one of these inputs changes identity.
   // Computed from the previous inputs (not a memo side effect) so StrictMode's
   // double render cannot advance it twice.
-  const genDeps = [bgRemovedCanvas, config, sourceFile, exportMode, subCanvas, gifSource, videoSource, renderNonce] as const;
+  const genDeps = [bgRemovedCanvas, config, sourceFile, exportMode, subCanvas, gifSource, videoSource, renderNonce, watermark] as const;
   if (!genDepsRef.current || genDeps.some((d, i) => d !== genDepsRef.current![i])) {
     genDepsRef.current = genDeps;
     genCounterRef.current += 1;
@@ -396,7 +427,8 @@ export function useEmoteProcessor(exportMode: ExportMode = "twitch", subCanvas: 
               let staticDataUrl: string;
               try {
                 for (const frame of animated.frames) {
-                  processedFrames.push(processFrameWithBounds(frame, size, config, bounds));
+                  const out = processFrameWithBounds(frame, size, config, bounds);
+                  processedFrames.push(watermark ? applyPreviewWatermark(out) : out);
                 }
                 if (isStale()) return;
                 // Encoding cannot be aborted; a stale result is simply discarded below.
@@ -433,6 +465,9 @@ export function useEmoteProcessor(exportMode: ExportMode = "twitch", subCanvas: 
               // Generate a 256px hi-res canvas for animation frames (separate from PNG pipeline)
               const hiResResult = processEmoteWithHiRes(bgRemovedCanvas!, 256, config, subCanvas ?? undefined);
               sharedHiRes = hiResResult.hiRes;
+              // The animation frames are generated from this canvas, so the mark
+              // has to be in it (it then moves with the animation).
+              if (watermark) applyPreviewWatermark(sharedHiRes);
               // Release the downscaled output (we don't need it; PNG uses processEmote at HI_RES=224)
               if (hiResResult.output !== hiResResult.hiRes) {
                 hiResResult.output.width = 0;
@@ -443,6 +478,7 @@ export function useEmoteProcessor(exportMode: ExportMode = "twitch", subCanvas: 
             for (const size of sizes) {
               if (isStale()) return; // R2 §4: an old generation never advances to the next size
               const canvas = processEmote(bgRemovedCanvas!, size, config, subCanvas ?? undefined);
+              if (watermark) applyPreviewWatermark(canvas);
               const staticDataUrl = canvas.toDataURL("image/png");
 
               let animatedBlob: Blob | null = null;
@@ -510,13 +546,25 @@ export function useEmoteProcessor(exportMode: ExportMode = "twitch", subCanvas: 
         stageDelayRef.current = null;
       }
     };
-  }, [bgRemovedCanvas, config, sourceFile, exportMode, subCanvas, gifSource, videoSource, requestedGen]);
+  }, [bgRemovedCanvas, config, sourceFile, exportMode, subCanvas, gifSource, videoSource, requestedGen, watermark]);
 
   // Convert blob to canvas helper
   const blobToCanvas = useCallback(async (blob: Blob): Promise<HTMLCanvasElement> => {
     const file = new File([blob], "temp.png", { type: "image/png" });
     return fileToCanvas(file);
   }, [fileToCanvas]);
+
+  /**
+   * Restore a stashed static image (docs/14 §A-4): switch to `file` and adopt
+   * `baseBlob` (the prepared, already background-removed image) as its base
+   * instead of processing the file again. Rejects when the base cannot be
+   * decoded; the caller then falls back to `setSourceFile(file)`.
+   */
+  const restoreSource = useCallback(async (file: File, baseBlob: Blob) => {
+    const base = await blobToCanvas(baseBlob);
+    pendingBaseRef.current = { file, base };
+    setSourceFile(file);
+  }, [blobToCanvas]);
 
   // BrushEditor confirm: use adjusted blob
   const handleBrushConfirm = useCallback(async (adjustedBlob: Blob) => {
@@ -639,6 +687,7 @@ export function useEmoteProcessor(exportMode: ExportMode = "twitch", subCanvas: 
   return {
     sourceFile,
     setSourceFile,
+    restoreSource,
     bgRemovedCanvas,
     config,
     updateConfig,

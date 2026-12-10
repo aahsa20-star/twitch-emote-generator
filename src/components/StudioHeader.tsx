@@ -20,6 +20,7 @@ export default function StudioHeader({ onBrandClick }: { onBrandClick?: () => vo
   else if (access.isUnlocked) pill = { text: "利用中", tone: "good" };
   else if (access.followerPending) pill = { text: "フォロー確認中", tone: "warn" };
   else if (access.tier === "trial") pill = { text: "お試し版", tone: "muted" };
+  else if (access.tier === "preview") pill = { text: "お試し中（保存にはフォローか合言葉）", tone: "muted" };
   else pill = { text: "未解放", tone: "muted" };
 
   return (

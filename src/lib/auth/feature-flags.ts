@@ -9,6 +9,8 @@ import type { FeatureFlags } from "@/types/auth";
  * - FOLLOW_AUTH_ENABLED   default false (R1b: 段階公開。本番で "true" を明示して有効化)
  * - PREMIUM_LOCK_ENABLED  default true  (deprecated / no effect, kept for compat)
  * - DOWNLOAD_LOCK_ENABLED default true  (DL 権限ゲート active; 入力検証は常に有効)
+ * - PREVIEW_FIRST_ENABLED default false (体験先行: 段階公開。本番で "true" を明示して有効化。
+ *                                        未設定なら従来どおり未解放は SiteGate のみ)
  *
  * Accepted values: "true" / "1" / "yes" / "on" and "false" / "0" / "no" / "off"
  * (case-insensitive). Anything else is logged once and treated as the default —
@@ -38,5 +40,6 @@ export function getFeatureFlags(env: NodeJS.ProcessEnv = process.env): FeatureFl
     FOLLOW_AUTH_ENABLED: parseBoolEnv("FOLLOW_AUTH_ENABLED", env.FOLLOW_AUTH_ENABLED, false),
     PREMIUM_LOCK_ENABLED: parseBoolEnv("PREMIUM_LOCK_ENABLED", env.PREMIUM_LOCK_ENABLED, true),
     DOWNLOAD_LOCK_ENABLED: parseBoolEnv("DOWNLOAD_LOCK_ENABLED", env.DOWNLOAD_LOCK_ENABLED, true),
+    PREVIEW_FIRST_ENABLED: parseBoolEnv("PREVIEW_FIRST_ENABLED", env.PREVIEW_FIRST_ENABLED, false),
   };
 }

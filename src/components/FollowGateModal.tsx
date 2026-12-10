@@ -6,6 +6,8 @@ import { followerRecheckMessage, useAccess } from "@/components/providers/Access
 import PassphraseForm from "@/components/PassphraseForm";
 import TwitchIcon from "@/components/TwitchIcon";
 import { TWITCH_CHANNEL, TWITCH_CHANNEL_URL } from "@/components/SiteGate";
+import { stashBeforeSignin } from "@/lib/ui/work-stash";
+import type { SourceKind } from "@/lib/ui/steps";
 
 /**
  * Re-authentication panel inside the editor (仕様書 §8).
@@ -13,7 +15,9 @@ import { TWITCH_CHANNEL, TWITCH_CHANNEL_URL } from "@/components/SiteGate";
  * Shown when a save is refused with `access-required`, or when the user
  * clicks a locked feature. Uses the same AccessProvider state and passphrase
  * form as SiteGate. Never reloads the page except for the explicit Twitch
- * (re)login button, which warns that unsaved edits may be lost.
+ * (re)login button. That button first parks the current work on this device
+ * (docs/14 §A-4) so it is restored after the round trip; if parking fails the
+ * user is told before leaving and can still choose the passphrase instead.
  */
 export type FollowGateVariant = "lock_modal" | "key_icon" | "onboarding";
 
@@ -22,6 +26,8 @@ interface FollowGateModalProps {
   onClose: () => void;
   variant?: FollowGateVariant;
   previewSrc?: string;
+  /** Kind of the work in the editor (null = nothing built yet). */
+  sourceKind?: SourceKind | null;
 }
 
 function buildTwitchUrl(variant: FollowGateVariant): string {
@@ -31,9 +37,12 @@ function buildTwitchUrl(variant: FollowGateVariant): string {
 
 type Feedback = { kind: "success" | "warning" | "error"; text: string; offerSignin?: boolean };
 
-export default function FollowGateModal({ open, onClose, variant = "lock_modal", previewSrc }: FollowGateModalProps) {
+export default function FollowGateModal({ open, onClose, variant = "lock_modal", previewSrc, sourceKind = null }: FollowGateModalProps) {
   const { access, busy, recheckFollower } = useAccess();
   const [feedback, setFeedback] = useState<Feedback | null>(null);
+  const [leaving, setLeaving] = useState(false);
+  /** Parking the work failed: ask before leaving the page. */
+  const [stashFailed, setStashFailed] = useState(false);
 
   if (!open) return null;
 
@@ -41,9 +50,26 @@ export default function FollowGateModal({ open, onClose, variant = "lock_modal",
   const loggedIn = access.identityStatus === "authenticated" || access.identityStatus === "reauth-required";
   const reauth = access.needsReauth || access.identityStatus === "reauth-required";
 
-  const handleSignin = () => {
+  const handleSignin = async (force = false) => {
+    if (leaving) return;
+    setLeaving(true);
+    if (!force) {
+      const outcome = await stashBeforeSignin();
+      if (outcome === "failed") {
+        setStashFailed(true);
+        setLeaving(false);
+        return;
+      }
+    }
     void signIn("twitch", { callbackUrl: "/", redirect: true });
   };
+
+  const carryNote =
+    sourceKind === null
+      ? null
+      : sourceKind === "video"
+        ? "ログインでページが切り替わります。設定は引き継ぎますが、動画は戻ったあとに使う範囲をもう一度確定します。"
+        : "ログインでページが切り替わります。画像と設定はこの端末に一時保存して、戻ったあとに引き継ぎます（1 時間以内）。";
 
   const handleRecheck = async () => {
     if (busy) return;
@@ -106,20 +132,19 @@ export default function FollowGateModal({ open, onClose, variant = "lock_modal",
                 <>
                   <button
                     type="button"
-                    onClick={handleSignin}
-                    className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-purple-600 hover:bg-purple-500 text-white text-sm font-medium rounded transition-colors"
+                    onClick={() => void handleSignin()}
+                    disabled={leaving}
+                    className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-purple-600 hover:bg-purple-500 text-white text-sm font-medium rounded transition-colors disabled:opacity-60"
                   >
                     <TwitchIcon />
-                    Twitchでログインして確認
+                    {leaving ? "作業を保存しています…" : "Twitchでログインして確認"}
                   </button>
-                  <p className="text-[11px] text-amber-200/80 leading-snug">
-                    ログインでページが切り替わるため、未保存の編集が失われる場合があります。合言葉なら、この場で続けられます。
-                  </p>
+                  {carryNote && <p className="text-[11px] text-gray-400 leading-snug">{carryNote} 合言葉なら、この場で続けられます。</p>}
                 </>
               ) : reauth ? (
                 <div className="px-3 py-2 rounded text-xs bg-amber-900/30 border border-amber-700/40 text-amber-100 space-y-2">
-                  <p>Twitchへの再ログインが必要です。再ログイン（未保存の編集が失われる場合があります）か、合言葉で続けてください。</p>
-                  <button type="button" onClick={handleSignin} className="px-2.5 py-1 text-xs bg-amber-700/60 hover:bg-amber-700/80 text-white rounded transition-colors">
+                  <p>Twitchへの再ログインが必要です。再ログインするか、合言葉で続けてください。{carryNote && ` ${carryNote}`}</p>
+                  <button type="button" onClick={() => void handleSignin()} disabled={leaving} className="px-2.5 py-1 text-xs bg-amber-700/60 hover:bg-amber-700/80 text-white rounded transition-colors">
                     Twitchで再ログイン
                   </button>
                 </div>
@@ -150,6 +175,16 @@ export default function FollowGateModal({ open, onClose, variant = "lock_modal",
                   </button>
                 </>
               )}
+              {stashFailed && (
+                <div role="alert" className="px-3 py-2 rounded text-xs bg-amber-900/30 border border-amber-700/40 text-amber-100 space-y-2">
+                  <p className="leading-snug">
+                    この端末に作業を一時保存できませんでした。このままログインすると、戻ったあとに画像を選び直す必要があります。合言葉なら、今の画面のまま続けられます。
+                  </p>
+                  <button type="button" onClick={() => void handleSignin(true)} disabled={leaving} className="px-2.5 py-1 text-xs bg-amber-700/60 hover:bg-amber-700/80 text-white rounded transition-colors">
+                    それでもログインする
+                  </button>
+                </div>
+              )}
               {feedback && (
                 <div
                   role="status"
@@ -164,7 +199,7 @@ export default function FollowGateModal({ open, onClose, variant = "lock_modal",
                 >
                   <p className="leading-snug">{feedback.text}</p>
                   {feedback.offerSignin && (
-                    <button type="button" onClick={handleSignin} className="mt-2 px-2.5 py-1 text-xs bg-amber-700/60 hover:bg-amber-700/80 text-white rounded transition-colors">
+                    <button type="button" onClick={() => void handleSignin()} disabled={leaving} className="mt-2 px-2.5 py-1 text-xs bg-amber-700/60 hover:bg-amber-700/80 text-white rounded transition-colors">
                       Twitch で再ログイン
                     </button>
                   )}

@@ -221,6 +221,9 @@ export default function PrivacyPage() {
               <strong className="text-gray-100">サーバーには送信されず</strong>
               、すべてユーザー自身のブラウザ内で処理されます。本サービスはアップロード画像を保存しません。
             </p>
+            <p className="text-sm leading-relaxed">
+              保存の前に Twitch ログインへ進む場合に限り、作業中の画像と設定をお使いの端末のブラウザ内（IndexedDB）に一時的に保存し、ログインから戻った際に引き継ぎます。この一時保存はサーバーには送信されず、引き継ぎ時に削除され、引き継がれなかった場合も 1 時間で無効になります。
+            </p>
           </section>
 
           {/* §5 */}

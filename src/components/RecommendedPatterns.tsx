@@ -5,6 +5,8 @@ import { EmoteConfig, DEFAULT_BADGE_SETTINGS } from "@/types/emote";
 import { processEmote } from "@/lib/canvasPipeline";
 import { generateGif } from "@/lib/gifEncoder";
 import type { DownloadGate } from "@/lib/download/profiles";
+import { useAccess } from "@/components/providers/AccessProvider";
+import { applyPreviewWatermark, isPreviewLocked } from "@/lib/canvas/watermark";
 
 interface AutoPattern {
   label: string;
@@ -78,6 +80,8 @@ export default function RecommendedPatterns({ bgRemovedCanvas, onApply, onBefore
     AUTO_PATTERNS.map(() => null)
   );
   const blobUrlsRef = useRef<string[]>([]);
+  // docs/14 §A-5: samples carry the preview mark until the unlock.
+  const watermark = isPreviewLocked(useAccess().access);
 
   useEffect(() => {
     let cancelled = false;
@@ -95,6 +99,7 @@ export default function RecommendedPatterns({ bgRemovedCanvas, onApply, onBefore
 
         try {
           const canvas = processEmote(bgRemovedCanvas, 112, pattern.config);
+          if (watermark) applyPreviewWatermark(canvas);
           const staticDataUrl = canvas.toDataURL("image/png");
 
           let animatedBlob: Blob | null = null;
@@ -120,7 +125,7 @@ export default function RecommendedPatterns({ bgRemovedCanvas, onApply, onBefore
 
     generate();
     return () => { cancelled = true; };
-  }, [bgRemovedCanvas]);
+  }, [bgRemovedCanvas, watermark]);
 
   useEffect(() => {
     return () => {

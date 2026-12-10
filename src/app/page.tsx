@@ -19,6 +19,7 @@ import SiteGate from "@/components/SiteGate";
  *
  * 解除手順（緊急時）: Vercel で SITE_LOCK_ENABLED=false → ゲート撤去（trial 縮退）、
  * FOLLOW_AUTH_ENABLED=false → 合言葉経路のみ、TRIAL_MODE_ENABLED=false → 全解放。
+ * PREVIEW_FIRST_ENABLED=false（既定）→ 体験先行を止めて未解放は SiteGate のみに戻す。
  */
 export const dynamic = "force-dynamic";
 
@@ -35,7 +36,9 @@ export default async function Home() {
   // followerPending: last confirmed "following" is older than 24h and not yet
   // re-verified. Render the creator so the client can re-verify in place
   // ("確認中"); protected operations wait for the result (04 指示).
-  if (flags.SITE_LOCK_ENABLED && !access.isUnlocked && !access.followerPending) {
+  // docs/14 §A: with PREVIEW_FIRST_ENABLED the tier is "preview" instead of
+  // "locked" — the editor is delivered and only saving asks for the unlock.
+  if (access.tier === "locked" && !access.followerPending) {
     return <SiteGate initialAccess={access} />;
   }
 

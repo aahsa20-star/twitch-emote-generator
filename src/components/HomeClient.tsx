@@ -8,8 +8,10 @@ import type { AccessSnapshot } from "@/types/auth";
 import AccessProvider from "@/components/providers/AccessProvider";
 
 /**
- * Creator shell. page.tsx (Server Component) renders this only when the
- * request is unlocked (or SITE_LOCK_ENABLED=false).
+ * Creator shell. page.tsx (Server Component) renders this when the request is
+ * unlocked, in the preview tier (PREVIEW_FIRST_ENABLED, docs/14 §A) or when
+ * SITE_LOCK_ENABLED=false. Unlocking later only updates AccessProvider state:
+ * this tree is never re-created, so the work in the studio stays.
  *
  * The studio (EmoteGenerator) is mounted once and stays mounted; the header's
  * brand button only asks it to show step 1 again (09 §実装構造).

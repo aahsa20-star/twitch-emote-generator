@@ -29,6 +29,9 @@ import { validateGifFile } from "@/lib/gif/validate";
 import { createSelectionSequence } from "@/lib/ui/save-flow";
 import type { UploadKind } from "@/lib/upload/accept";
 import { primaryBtn, secondaryBtn, textBtn } from "@/components/ui/classes";
+import { isPreviewLocked } from "@/lib/canvas/watermark";
+import { STASH_VERSION, setStashCollector, takeWorkStash, type StashedFile, type WorkStash } from "@/lib/ui/work-stash";
+import { TWITCH_CHANNEL } from "./SiteGate";
 
 function SpinnerIcon() {
   return (
@@ -47,6 +50,11 @@ const scrollTop = () => {
 
 const EMPTY: SourceState<File> = { confirmed: null, candidate: null };
 
+const stashFile = (f: File): StashedFile => ({ blob: f, name: f.name, type: f.type });
+const reviveFile = (f: StashedFile): File => new File([f.blob], f.name, { type: f.type });
+const canvasToPng = (c: HTMLCanvasElement): Promise<Blob | null> => new Promise((resolve) => c.toBlob((b) => resolve(b), "image/png"));
+const TOOLS: readonly EditorTool[] = ["animation", "text", "decor", "more"];
+
 /**
  * Studio shell (09 §実装構造): the one persistent parent that owns source /
  * config / variants / processing / access. Steps and tabs only change what is
@@ -58,6 +66,9 @@ const EMPTY: SourceState<File> = { confirmed: null, candidate: null };
  */
 export default function EmoteGenerator({ registerBrandHandler }: { registerBrandHandler?: (fn: () => void) => void }) {
   const { access, ensureFollowerFresh } = useAccess();
+  // docs/14 §A: in the preview tier everything can be tried; samples carry a
+  // mark and nothing can be saved until the unlock.
+  const previewLocked = isPreviewLocked(access);
   const [exportMode, setExportMode] = useState<ExportMode>("twitch");
   const [subFile, setSubFile] = useState<File | null>(null);
   const [subCanvas, setSubCanvas] = useState<HTMLCanvasElement | null>(null);
@@ -65,12 +76,14 @@ export default function EmoteGenerator({ registerBrandHandler }: { registerBrand
   const {
     sourceFile,
     setSourceFile,
+    restoreSource,
     bgRemovedCanvas,
     config,
     updateConfig,
     stage,
     progress,
     variants,
+    skipBgRemoval,
     setSkipBgRemoval,
     bgRemovalQuality,
     setBgRemovalQuality,
@@ -94,7 +107,7 @@ export default function EmoteGenerator({ registerBrandHandler }: { registerBrand
     isVideoSource,
     videoFrameCount,
     ingestVideoSource,
-  } = useEmoteProcessor(exportMode, subCanvas);
+  } = useEmoteProcessor(exportMode, subCanvas, { watermark: previewLocked });
 
   // ---- studio flow state ----
   const [step, setStep] = useState<StudioStep>(1);
@@ -146,7 +159,9 @@ export default function EmoteGenerator({ registerBrandHandler }: { registerBrand
   }, [fileToCanvas]);
 
   // R1b: 解放状態はサーバー由来の AccessSnapshot（AccessProvider）が単一の源。
-  const isPremium: boolean = access.isUnlocked;
+  // docs/14 §A-3: 体験先行（preview）では編集機能は全部使える。保存できるかは
+  // `access.isUnlocked` だけで決まり、ここでは変えない。
+  const isPremium: boolean = access.isUnlocked || previewLocked;
   const needsReauth = access.followEnabled && access.needsReauth;
 
   // fix7: 2 層モーダル制御（軽量 = FeatureLockHint / 本格 = FollowGateModal）
@@ -301,6 +316,104 @@ export default function EmoteGenerator({ registerBrandHandler }: { registerBrand
     updateConfig({ contentOffsetX: 0, contentOffsetY: 0, contentScale: 1.0 } as Partial<EmoteConfig>);
   }, [updateConfig]);
 
+  // ---- docs/14 §A-4: keep the work across the Twitch login round trip ----
+  // Latest studio state for the collector (a ref, so the registered function
+  // never goes stale and registering does not depend on every state value).
+  const stashStateRef = useRef({ confirmed, sourceFile, bgRemovedCanvas, skipBgRemoval, bgRemovalQuality, config, exportMode, step, tool, subFile, isAnimated: isGifSource || isVideoSource });
+  useEffect(() => {
+    stashStateRef.current = { confirmed, sourceFile, bgRemovedCanvas, skipBgRemoval, bgRemovalQuality, config, exportMode, step, tool, subFile, isAnimated: isGifSource || isVideoSource };
+  });
+
+  useEffect(() => {
+    setStashCollector(async (): Promise<WorkStash | null> => {
+      const st = stashStateRef.current;
+      const c = st.confirmed;
+      if (!c || !st.sourceFile) return null; // nothing built yet
+      // The prepared base (background removed + brush edits) is what cannot be
+      // recomputed, so it travels with the source. Animated sources have none.
+      const base = !st.isAnimated && st.bgRemovedCanvas ? await canvasToPng(st.bgRemovedCanvas) : null;
+      return {
+        v: STASH_VERSION,
+        savedAt: Date.now(),
+        kind: c.kind,
+        name: c.name,
+        file: stashFile(c.file),
+        original: c.original !== c.file ? stashFile(c.original) : null,
+        adjust: c.adjust,
+        base,
+        skipBgRemoval: st.skipBgRemoval,
+        quality: st.bgRemovalQuality,
+        config: st.config,
+        exportMode: st.exportMode,
+        step: st.step,
+        tool: st.tool,
+        sub: st.subFile ? stashFile(st.subFile) : null,
+      };
+    });
+    return () => setStashCollector(null);
+  }, []);
+
+  // Pick the stash up once after mounting (StrictMode re-runs effects; the ref
+  // makes the read-and-delete happen a single time).
+  const restoreStarted = useRef(false);
+  useEffect(() => {
+    if (restoreStarted.current) return;
+    restoreStarted.current = true;
+    void (async () => {
+      const found = await takeWorkStash();
+      if (found.status === "expired") {
+        showNotice("ログイン前の作業は 1 時間を過ぎたため引き継げませんでした。画像を選び直してください。", "warn", 10000);
+        return;
+      }
+      if (found.status !== "ok") return;
+      const s = found.stash;
+      const file = reviveFile(s.file);
+      const original = s.original ? reviveFile(s.original) : file;
+
+      const animType = s.config.animation?.type;
+      const knownAnim = animType === "none" || ANIMATION_LIST.some((a) => a.id === animType);
+      updateConfig(knownAnim ? s.config : { ...s.config, animation: { ...s.config.animation, type: "none" } });
+      setExportMode(s.exportMode);
+      if ((TOOLS as readonly string[]).includes(s.tool)) setTool(s.tool as EditorTool);
+      if (s.sub) handleSubImageSelected(reviveFile(s.sub));
+
+      if (s.kind === "video") {
+        // Decoded frames are not kept; the trim has to be confirmed again.
+        dispatchSource({ type: "select", candidate: { kind: "video", name: s.name, file: original } });
+        setStep(2);
+        scrollTop();
+        showNotice("ログイン前の設定を引き継ぎました。動画は、使う範囲をもう一度確定してください。", "info", 10000);
+        return;
+      }
+
+      dispatchSource({ type: "select", candidate: { kind: s.kind, name: s.name, file: original } });
+      dispatchSource({ type: "confirm", file, adjust: s.adjust });
+      setBackground(s.skipBgRemoval ? "keep" : "remove");
+      setSkipBgRemoval(s.skipBgRemoval);
+      setBgRemovalQuality(s.quality);
+      if (s.base) {
+        try {
+          await restoreSource(file, s.base);
+        } catch {
+          setSourceFile(file); // base unreadable: process the file again
+        }
+      } else {
+        setSourceFile(file);
+      }
+      setStep(s.step === 4 ? 4 : 3);
+      scrollTop();
+      showNotice("ログイン前の画像と設定を引き継ぎました。", "info", 8000);
+    })();
+    // Runs once on mount; the setters and callbacks used are stable.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const openGate = useCallback((variant: "lock_modal" | "key_icon" | "onboarding", previewSrc?: string) => {
+    setFollowGateVariant(variant);
+    setFollowGatePreviewSrc(previewSrc);
+    setShowFollowGate(true);
+  }, []);
+
   const hasPositionAdjustment = config.contentOffsetX !== 0 || config.contentOffsetY !== 0 || config.contentScale !== 1.0;
   const isRemoving = stage === "removing-background";
 
@@ -343,6 +456,14 @@ export default function EmoteGenerator({ registerBrandHandler }: { registerBrand
 
         {/* ---------- 1. 画像を選ぶ ---------- */}
         <div hidden={step !== 1}>
+          {previewLocked && (
+            <p className="max-w-[980px] mx-auto mb-5 md:mb-7 text-center text-[12px] md:text-[13px] leading-relaxed text-studio-text bg-[#2a2140] border border-[#5b4580] rounded-[10px] px-4 py-3" role="note">
+              <b className="font-bold">保存の手前まで、ぜんぶ試せます。</b>
+              <span className="text-studio-muted">
+                {" "}保存には{access.followEnabled ? <> Twitch で <span className="text-studio-accent font-semibold">@{TWITCH_CHANNEL}</span> のフォロー、または合言葉</> : " 合言葉"}が必要です。
+              </span>
+            </p>
+          )}
           <UploadPanel onFileAccepted={handleFileAccepted} onSampleSelected={handleSampleSelected} hasImage={hasSource}>
             <div className="space-y-4">
               {pendingCandidate && (
@@ -357,13 +478,7 @@ export default function EmoteGenerator({ registerBrandHandler }: { registerBrand
                   <TrialBadge variant="badge-only" />
                 </div>
               )}
-              <AccessStatusPanel
-                onOpenGate={() => {
-                  setFollowGateVariant("onboarding");
-                  setFollowGatePreviewSrc(undefined);
-                  setShowFollowGate(true);
-                }}
-              />
+              <AccessStatusPanel onOpenGate={() => openGate("onboarding")} />
             </div>
           </UploadPanel>
         </div>
@@ -519,6 +634,8 @@ export default function EmoteGenerator({ registerBrandHandler }: { registerBrand
             bgRemovedCanvas={bgRemovedCanvas}
             onBeforeDownload={onBeforeDownload}
             onBack={() => goToStep(3)}
+            locked={previewLocked}
+            onUnlock={() => openGate("lock_modal", variants.find((v) => v.size === 28)?.staticDataUrl)}
           />
         </div>
       </div>
@@ -538,6 +655,7 @@ export default function EmoteGenerator({ registerBrandHandler }: { registerBrand
         onClose={() => setShowFollowGate(false)}
         variant={followGateVariant}
         previewSrc={followGatePreviewSrc}
+        sourceKind={sourceKind}
       />
     </>
   );

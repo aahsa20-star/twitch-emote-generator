@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { BadgeSettings, EmoteVariant, ExportMode, ProcessingStage, TextPosition } from "@/types/emote";
 import { BADGE_SIZES } from "@/types/emote";
 import { renderBadge } from "@/lib/canvasPipeline";
+import { useAccess } from "@/components/providers/AccessProvider";
+import { applyPreviewWatermark, isPreviewLocked } from "@/lib/canvas/watermark";
 import { checkVisibility, type VisibilityResult } from "@/lib/visibilityChecker";
 import { PLATFORM_LABELS } from "@/lib/ui/export-plan";
 import { primaryBtn, textBtn } from "@/components/ui/classes";
@@ -344,18 +346,21 @@ export default function PreviewArea({
 
 function BadgePreview({ bgRemovedCanvas, badgeSettings }: { bgRemovedCanvas: HTMLCanvasElement; badgeSettings: BadgeSettings }) {
   const refs = useRef<(HTMLCanvasElement | null)[]>([]);
+  // docs/14 §A-5: samples carry the preview mark until the unlock.
+  const watermark = isPreviewLocked(useAccess().access);
   useEffect(() => {
     BADGE_SIZES.forEach((size, i) => {
       const target = refs.current[i];
       if (!target) return;
       const result = renderBadge(bgRemovedCanvas, badgeSettings, size);
+      if (watermark) applyPreviewWatermark(result);
       target.width = size;
       target.height = size;
       const ctx = target.getContext("2d")!;
       ctx.clearRect(0, 0, size, size);
       ctx.drawImage(result, 0, 0);
     });
-  }, [bgRemovedCanvas, badgeSettings]);
+  }, [bgRemovedCanvas, badgeSettings, watermark]);
   return (
     <div className="mt-4 p-3 rounded-[10px] bg-[#111215] border border-[#2f2e38]">
       <p className="text-[10px] text-studio-muted mb-2">バッジ（実寸 72 / 36 / 18px）— 保存画面で「バッジ」を選ぶと保存できます</p>

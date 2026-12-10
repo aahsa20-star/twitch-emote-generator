@@ -31,7 +31,7 @@ AUTH_TWITCH_SECRET         # Twitch OAuthシークレット
 AUTH_TWITCH_BROADCASTER_ID # フォロー判定対象 (@datsusara_aki の Twitch user id、fix7)
 ```
 
-### killswitch 5 種（fix7 + fix14 + R1b、`src/lib/auth/feature-flags.ts`）
+### killswitch 5 種 + 体験先行フラグ（fix7 + fix14 + R1b + 体験先行、`src/lib/auth/feature-flags.ts`）
 値は true/1/yes/on・false/0/no/off のみ。それ以外は警告ログ + 既定値（黙って true にしない）。
 ```
 SITE_LOCK_ENABLED     # サイト全体ロック（default true）。false で trial 縮退（未解放でも編集可、保存は Twitch 28px PNG のみ）
@@ -39,8 +39,9 @@ TRIAL_MODE_ENABLED    # false で解放を全許可（emergency grant）。投�
 FOLLOW_AUTH_ENABLED   # フォロー経路（コード default false、本番で true 明示）。false でフォロー照会・CTA も停止
 PREMIUM_LOCK_ENABLED  # deprecated: 実効なし（互換のため読むだけ）
 DOWNLOAD_LOCK_ENABLED # false で保存の権限ゲートのみ解除（入力検証は維持）
+PREVIEW_FIRST_ENABLED # 体験先行（default false、本番で true 明示）。true で未解放にもエディタを配信（tier "preview"）。保存は不可のまま。false で従来の SiteGate に戻る
 ```
-問題時は FOLLOW_AUTH_ENABLED=false → DOWNLOAD_LOCK_ENABLED=false → SITE_LOCK_ENABLED=false → TRIAL_MODE_ENABLED=false の順。署名なし Cookie を信頼する旧コードへの rollback は復旧策にしない。
+体験先行で問題が出たらまず PREVIEW_FIRST_ENABLED=false（従来のゲートに戻るだけで解放条件は変わらない）。それ以外の問題時は FOLLOW_AUTH_ENABLED=false → DOWNLOAD_LOCK_ENABLED=false → SITE_LOCK_ENABLED=false → TRIAL_MODE_ENABLED=false の順。署名なし Cookie を信頼する旧コードへの rollback は復旧策にしない。
 
 ## 機能の階層（R1b: フォロー解放 + 合言葉併用、fix7 の trial は縮退時のみ）
 
@@ -65,6 +66,12 @@ DOWNLOAD_LOCK_ENABLED # false で保存の権限ゲートのみ解除（入力�
 | `/api/access` GET, `/api/download-check` POST | 解放権限（フォロー or 合言葉）。download-check は入力検証が先（400 は入力エラー） |
 | テンプレート/アニメの GET | 公開 |
 | （廃止）投稿・いいね・通報・AI・削除 | ルート自体を削除（404） |
+
+### 体験先行（preview、PREVIEW_FIRST_ENABLED=true かつ SITE_LOCK_ENABLED=true のとき、未解放の訪問者）
+- `evaluateAccess` の tier が `"preview"`。**grant ではない**（`isUnlocked=false`、grants 空）。`app/page.tsx` は tier が `"locked"` のときだけ `SiteGate` を返す
+- 編集は全機能を試せる（`EmoteGenerator` の `isPremium = access.isUnlocked || previewLocked`）。保存は全サイズ・全形式 `/api/download-check` が 403（サーバー側で強制。UI だけに頼らない）
+- 生成物すべてに透かし（右下の三角 +「試」、`src/lib/canvas/watermark.ts`）を焼き込む。`useEmoteProcessor` の第 3 引数 `{ watermark }`。解放後は透かしなしで再生成される。透かしなしの出力を preview 中に作らない
+- 保存画面は保存ボタンの代わりに解放カード → `FollowGateModal`。合言葉はその場で解放（状態維持）。Twitch ログインはページ遷移するため、直前に `stashBeforeSignin()`（`src/lib/ui/work-stash.ts`）で画像と設定を IndexedDB `emote-work-stash` に退避（1 件のみ・1 時間・読み出し時に削除）し、戻ったら `EmoteGenerator` が復元。動画は範囲指定からやり直し。この退避は認証には使わない
 
 ### お試し版（trial、SITE_LOCK_ENABLED=false 縮退時のみ、ログイン不要）
 （`isPremium = access.isUnlocked` が false のときの UI 制限。fix11 の固定 true は撤去済み）

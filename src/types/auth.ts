@@ -35,9 +35,11 @@ export type AccessGrant = "follower" | "passphrase" | "emergency";
  * Coarse tier:
  * - "unlocked": at least one grant → full creator + downloads
  * - "locked":   SITE_LOCK_ENABLED and no grant → SiteGate only
+ * - "preview":  SITE_LOCK_ENABLED + PREVIEW_FIRST_ENABLED and no grant → the
+ *               whole editor is usable, every save is refused (docs/14 §A)
  * - "trial":    SITE_LOCK_ENABLED=false and no grant → legacy trial restrictions
  */
-export type AccessTier = "unlocked" | "locked" | "trial";
+export type AccessTier = "unlocked" | "locked" | "preview" | "trial";
 
 /** Error markers persisted in the JWT and surfaced to the client. */
 /**
@@ -133,6 +135,11 @@ export interface FeatureFlags {
   PREMIUM_LOCK_ENABLED: boolean;
   /** false = アプリの保存権限ゲートのみ解除。入力検証は維持。 */
   DOWNLOAD_LOCK_ENABLED: boolean;
+  /**
+   * 体験先行 (docs/14 §A)。true かつ SITE_LOCK_ENABLED=true のとき、未解放でも
+   * 編集画面を配信する（tier="preview"）。保存の権限は一切変えない。
+   */
+  PREVIEW_FIRST_ENABLED: boolean;
 }
 
 /**

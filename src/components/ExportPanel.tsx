@@ -10,7 +10,10 @@ import { renderBadge } from "@/lib/canvasPipeline";
 import type { BadgeSettings, EmoteVariant, ExportMode } from "@/types/emote";
 import SaveActions, { type SaveOutcome } from "./DownloadButton";
 import { useIsIOS } from "@/lib/ui/platform";
-import { fieldLabel, inputCls, secondaryBtn, textBtn } from "@/components/ui/classes";
+import { fieldLabel, inputCls, primaryBtn, secondaryBtn, textBtn } from "@/components/ui/classes";
+import { useAccess } from "@/components/providers/AccessProvider";
+import { applyPreviewWatermark } from "@/lib/canvas/watermark";
+import { TWITCH_CHANNEL } from "./SiteGate";
 
 interface ExportPanelProps {
   variants: EmoteVariant[];
@@ -28,6 +31,9 @@ interface ExportPanelProps {
   bgRemovedCanvas: HTMLCanvasElement | null;
   onBeforeDownload?: DownloadGate;
   onBack: () => void;
+  /** docs/14 §A: preview tier — show the unlock card where the save buttons go. */
+  locked?: boolean;
+  onUnlock?: () => void;
 }
 
 const TWITCH_GIF_LIMIT = 1024 * 1024;
@@ -42,6 +48,8 @@ const TWITCH_GIF_LIMIT = 1024 * 1024;
  */
 export default function ExportPanel(p: ExportPanelProps) {
   const isIOS = useIsIOS();
+  const { access } = useAccess();
+  const locked = p.locked === true;
   const hasAnimatedOutput = p.variants.some((v) => !!v.animatedBlob);
   const [formatChoice, setFormatChoice] = useState<ExportFormat | null>(null);
   const [assetType, setAssetType] = useState<AssetType>("emote");
@@ -71,8 +79,9 @@ export default function ExportPanel(p: ExportPanelProps) {
     if (plan.assetType !== "badge" || !p.bgRemovedCanvas) return null;
     const size = Math.max(...BADGE_PROFILE.sizes);
     const c = renderBadge(p.bgRemovedCanvas, p.badgeSettings, size as 72);
+    if (locked) applyPreviewWatermark(c);
     return c.toDataURL("image/png");
-  }, [plan.assetType, p.bgRemovedCanvas, p.badgeSettings]);
+  }, [plan.assetType, p.bgRemovedCanvas, p.badgeSettings, locked]);
 
   const preview = useMemo(() => {
     if (plan.assetType === "badge") return badgePreview ? { url: badgePreview, revoke: false } : null;
@@ -112,7 +121,7 @@ export default function ExportPanel(p: ExportPanelProps) {
       <div className="flex items-start justify-between gap-3 mb-4 md:mb-6">
         <div>
           <p className="text-[10px] tracking-[.15em] font-semibold text-studio-accent mb-1">04 / READY TO REACT</p>
-          <h1 id="export-title" className="text-[23px] md:text-[27px] font-bold leading-tight">あとは、保存するだけ。</h1>
+          <h1 id="export-title" className="text-[23px] md:text-[27px] font-bold leading-tight">{locked ? "できました。あとは保存だけ。" : "あとは、保存するだけ。"}</h1>
           <p className="text-[12px] md:text-[13px] text-studio-muted mt-2">使う場所に合わせて、サイズを選びます。</p>
         </div>
         <button type="button" onClick={p.onBack} className={`${secondaryBtn} min-h-[36px] md:min-h-[46px] text-[10px] md:text-[13px] px-3 whitespace-nowrap`}>← 編集に戻る</button>
@@ -215,7 +224,27 @@ export default function ExportPanel(p: ExportPanelProps) {
             <p className="text-[11px] text-studio-warn mt-1.5">Twitch の上限（1MB）を超えるサイズがあります。フチを細くする・文字を短くするなどで軽くしてください。</p>
           )}
 
-          <div className="mt-5">
+          {locked && (
+            <div className="mt-5 rounded-[14px] border border-[#5b4580] bg-[#2a2140] p-4 md:p-5" role="region" aria-labelledby="unlock-save-title">
+              <h2 id="unlock-save-title" className="text-[15px] font-bold">このエモートを保存するには</h2>
+              <p className="text-[12px] text-studio-muted leading-[1.9] mt-1.5">
+                {access.followEnabled ? (
+                  <>
+                    Twitch で <span className="text-studio-accent font-semibold">@{TWITCH_CHANNEL}</span> をフォロー、または合言葉を入力すると保存できます。
+                  </>
+                ) : (
+                  <>合言葉を入力すると保存できます。</>
+                )}
+                画像と設定はこのまま残ります。
+              </p>
+              <button type="button" onClick={p.onUnlock} className={`${primaryBtn} w-full mt-3.5`}>
+                {access.followEnabled ? "フォローまたは合言葉で保存する" : "合言葉で保存する"}
+                <span className="ml-auto" aria-hidden>→</span>
+              </button>
+              <p className="text-[10px] text-studio-muted mt-2.5">見本の右下の「試」マークは、保存できるようになると消えます。</p>
+            </div>
+          )}
+          <div className="mt-5" hidden={locked}>
             <SaveActions
               plan={plan}
               planKey={planKey}
