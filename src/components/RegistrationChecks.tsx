@@ -17,7 +17,15 @@ interface Props {
   /** GIF の実フレーム数（数えていない素材は null）。 */
   frameCount: number | null;
   onConfigChange: (partial: PartialEmoteConfig) => void;
+  /** docs/14 §C-3: 容量が上限を超えた GIF を軽くする（無ければボタンを出さない）。 */
+  lighten?: { state: LightenUiState; onRun: () => void; onUndo: () => void };
 }
+
+export type LightenUiState =
+  | { status: "idle" }
+  | { status: "working" }
+  | { status: "done"; text: string }
+  | { status: "failed"; text: string };
 
 const MARK: Record<CheckState, { icon: string; cls: string }> = {
   ok: { icon: "✓", cls: "text-studio-good border-[#2f6b47]" },
@@ -29,7 +37,7 @@ const MARK: Record<CheckState, { icon: string; cls: string }> = {
  * 登録前チェック（docs/14 §C-2）。保存は妨げない（表示だけ）。
  * 判定は最小サイズの生成済み出力を読むだけで、新しい出力は作らない。
  */
-export default function RegistrationChecks({ plan, condition, variants, config, hasText, frameCount, onConfigChange }: Props) {
+export default function RegistrationChecks({ plan, condition, variants, config, hasText, frameCount, onConfigChange, lighten }: Props) {
   const smallest = useMemo(() => (variants.length ? variants.reduce((a, b) => (a.size < b.size ? a : b)) : null), [variants]);
   const textPosition = config.text.position;
   const pixelKey = smallest ? `${smallest.size}:${smallest.staticDataUrl.length}:${smallest.staticDataUrl.slice(-48)}:${hasText}:${textPosition}` : null;
@@ -107,6 +115,19 @@ export default function RegistrationChecks({ plan, condition, variants, config, 
                   <span className={`ml-2 text-[11px] ${item.state === "warn" ? "text-studio-warn" : item.state === "ok" ? "text-studio-good" : "text-studio-muted"}`}>{CHECK_STATE_LABEL[item.state]}</span>
                 </p>
                 <p className="text-[11px] text-studio-muted leading-relaxed">{item.detail}</p>
+                {item.id === "bytes" && item.state === "warn" && plan.format === "gif" && lighten && (
+                  <div className="flex flex-wrap items-center gap-2 mt-1.5">
+                    <button
+                      type="button"
+                      disabled={lighten.state.status === "working"}
+                      onClick={lighten.onRun}
+                      className="min-h-[32px] px-3 rounded-[8px] border border-[#5b4580] bg-[#2a2140] text-[11px] text-studio-text disabled:opacity-45"
+                    >
+                      {lighten.state.status === "working" ? "軽くしています…" : "軽くする"}
+                    </button>
+                    <span className="text-[10px] text-studio-muted">色のにじませ → 色数 → コマ数の順に、収まるところまで減らします。</span>
+                  </div>
+                )}
                 {item.fixes.length > 0 && (
                   <div className="flex flex-wrap gap-2 mt-1.5">
                     {item.fixes.map((fix) => (
@@ -127,6 +148,20 @@ export default function RegistrationChecks({ plan, condition, variants, config, 
           );
         })}
       </ul>
+      {lighten && (lighten.state.status === "done" || lighten.state.status === "failed") && (
+        <p
+          className={`mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] rounded-[8px] px-3 py-2 border ${lighten.state.status === "done" ? "text-studio-text bg-[#2a2833] border-[#45404f]" : "text-studio-warn bg-[#2f2a1c] border-[#7a6230]"}`}
+          role="status"
+          aria-live="polite"
+        >
+          {lighten.state.text}
+          {lighten.state.status === "done" && (
+            <button type="button" className={textBtn} onClick={lighten.onUndo}>
+              元に戻す
+            </button>
+          )}
+        </p>
+      )}
       {undo && (
         <p className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-studio-text bg-[#2a2833] border border-[#45404f] rounded-[8px] px-3 py-2" role="status" aria-live="polite">
           「{undo.label}」を適用しました。出力を作り直しています。

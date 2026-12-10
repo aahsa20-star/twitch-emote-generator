@@ -630,6 +630,7 @@ export default function EmoteGenerator({ registerBrandHandler }: { registerBrand
             selectionLabel={selectionLabel}
             animationType={config.animation.type}
             isAnimatedSource={isGifSource || isVideoSource}
+            sourceFrameCount={isGifSource ? gifFrameCount : isVideoSource ? videoFrameCount : undefined}
             badgeSettings={config.badge}
             bgRemovedCanvas={bgRemovedCanvas}
             onBeforeDownload={onBeforeDownload}
