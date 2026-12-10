@@ -100,6 +100,7 @@ export default function EmoteGenerator({ registerBrandHandler }: { registerBrand
     fileToCanvas,
     errorMessage,
     bgRemovalFailed,
+    bgMaskVerdict,
     requestedGen,
     outputGen,
     failedGen,
@@ -589,6 +590,14 @@ export default function EmoteGenerator({ registerBrandHandler }: { registerBrand
             <div className="mb-4 bg-studio-surface border border-studio-stroke rounded-studio p-4">
               <h2 className="text-[15px] font-bold mb-1">背景の仕上げ</h2>
               <p className="text-[12px] text-studio-muted mb-3">消しすぎた所を戻したり、残った背景を消したりできます。そのままでよければ「スキップ」。</p>
+              {bgMaskVerdict === "unreliable" && (
+                <p role="status" className="text-[12px] text-[#f1d08a] bg-[#2d2718] border border-[#5b4a22] rounded-[9px] px-3 py-2 mb-3">
+                  背景をうまく見分けられませんでした。欠けた所は「復元」ブラシで直せます。難しいときは「画像を整える」で、人物のまわりを広めに残すか「そのまま使う」を選んでください。
+                </p>
+              )}
+              {bgMaskVerdict === "refined" && (
+                <p className="text-[11px] text-studio-muted mb-3">薄くなっていた部分を自動で補いました。背景が残った所は「消しゴム」で消せます。</p>
+              )}
               <BrushEditor bgRemovedBlob={bgRemovedBlob} originalBlob={originalBlob} onConfirm={handleBrushConfirm} onSkip={handleBrushSkip} />
             </div>
           )}
