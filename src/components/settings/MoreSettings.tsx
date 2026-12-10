@@ -12,6 +12,8 @@ import {
 } from "@/types/emote";
 import SubImageSettings from "./SubImageSettings";
 import BadgeSettings from "./BadgeSettings";
+import BadgeTierSet from "./BadgeTierSet";
+import { initialBadgeTiers, type BadgeTier } from "@/lib/set/badge-tiers";
 import RecommendedPatterns from "../RecommendedPatterns";
 import type { DownloadGate } from "@/lib/download/profiles";
 import { secondaryBtn, segmented, segmentedBtn, segmentedBtnActive } from "@/components/ui/classes";
@@ -77,6 +79,9 @@ function FeatureRow({ id, icon, title, desc, locked, open, onToggle, onLock, chi
 export default function MoreSettings(p: MoreSettingsProps) {
   const [open, setOpen] = useState<Row | null>(null);
   const toggle = (row: Row) => setOpen((o) => (o === row ? null : row));
+  // docs/14 §B-7: 行を閉じても段階の内容を消さない（この親は常設）。
+  const [tierMode, setTierMode] = useState(false);
+  const [tiers, setTiers] = useState<BadgeTier[]>(initialBadgeTiers);
 
   return (
     <div>
@@ -92,6 +97,16 @@ export default function MoreSettings(p: MoreSettingsProps) {
       <FeatureRow id="badge" icon="♢" title="バッジを作る" desc="サブスクバッジ用の形とサイズに" locked={!p.isPremium} open={open} onToggle={toggle} onLock={p.onTrialLockClick}>
         <BadgeSettings config={p.config} onConfigChange={p.onConfigChange} />
         <p className="text-[11px] text-studio-muted mt-2">保存画面で「バッジ」を選ぶと 72 / 36 / 18px の PNG で保存できます。エモートの設定はそのまま残ります。</p>
+        {p.config.badge.enabled && !p.isAnimatedSource && (
+          <div className="mt-4 pt-4 border-t border-studio-stroke">
+            <label className="flex items-center gap-2 min-h-[34px] text-[13px] font-bold cursor-pointer">
+              <input type="checkbox" checked={tierMode} onChange={(e) => setTierMode(e.target.checked)} className="w-4 h-4 accent-[#c9b3ff]" />
+              段階セットにする
+              <span className="text-[11px] font-normal text-studio-muted">（継続月数ごとの色違い）</span>
+            </label>
+            {tierMode && <BadgeTierSet badge={p.config.badge} tiers={tiers} onTiersChange={setTiers} source={p.bgRemovedCanvas ?? null} onBeforeDownload={p.onBeforeDownload} />}
+          </div>
+        )}
       </FeatureRow>
 
       <FeatureRow id="adjust" icon="⌗" title="画像の位置・背景" desc="大きさや切り取り、背景の処理をやり直す" open={open} onToggle={toggle}>

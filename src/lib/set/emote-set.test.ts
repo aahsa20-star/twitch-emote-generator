@@ -4,7 +4,7 @@ import { EXPORT_PROFILES, PLATFORMS } from "@/lib/download/profiles";
 import { DEFAULT_BADGE_SETTINGS, type EmoteConfig } from "@/types/emote";
 import {
   addSetItem, clearItemOverride, composeItemConfig, enabledCount, hasOverride, initialSetItems, itemAliases, normalizeAlias, planSetFiles,
-  removeSetItem, setItemEnabled, setItemOverride, setOutputKey, updateSetItem, SET_MAX_ENABLED, SET_MAX_ITEMS,
+  removeSetItem, findOverLimit, reviveSetItems, setItemEnabled, setItemOverride, setOutputKey, updateSetItem, SET_MAX_ENABLED, SET_MAX_ITEMS,
 } from "./emote-set";
 
 const base: EmoteConfig = {
@@ -136,5 +136,49 @@ describe("setOutputKey (B06)", () => {
     expect(setOutputKey(base, items, "twitch", 2, false)).not.toBe(k);
     expect(setOutputKey(base, items, "twitch", 1, true)).not.toBe(k);
     expect(setOutputKey(base, updateSetItem(items, "still", { text: "x" }), "twitch", 1, false)).toBe(k);
+  });
+});
+
+describe("findOverLimit（セットの登録前チェック）", () => {
+  const files = [
+    { itemId: "kusa", size: 112, format: "gif" as const, bytes: 600_000 },
+    { itemId: "kusa", size: 28, format: "gif" as const, bytes: 20_000 },
+    { itemId: "still", size: 112, format: "png" as const, bytes: 120_000 },
+  ];
+  it("上限を超えたファイルだけを返し、上限未確認のサービスでは null", () => {
+    const over = findOverLimit(files, { pngMaxBytes: 100 * 1024, gifMaxBytes: 512 * 1024 });
+    expect(over?.map((f) => [f.itemId, f.size, f.maxBytes])).toEqual([["kusa", 112, 512 * 1024], ["still", 112, 100 * 1024]]);
+    expect(findOverLimit(files, { gifMaxBytes: 7 * 1024 * 1024, pngMaxBytes: 7 * 1024 * 1024 })).toEqual([]);
+    expect(findOverLimit(files, undefined)).toBeNull();
+    expect(findOverLimit(files, {})).toBeNull();
+  });
+});
+
+describe("reviveSetItems（ログイン往復の引き継ぎ）", () => {
+  const known = new Set<string>(ANIMATION_LIST.map((a) => a.id));
+  it("保存した内容がそのまま戻る（個別設定を含む）", () => {
+    let items = updateSetItem(initialSetItems(), "gg", { text: "ぐっじょぶ", animation: "shake" });
+    items = setItemOverride(items, "gg", { text: { fillColor: "#00ff00", fontSize: 40 } });
+    items = addSetItem(items);
+    expect(reviveSetItems(JSON.parse(JSON.stringify(items)), known)).toEqual(items);
+  });
+  it("壊れた項目・知らない動き・余計な値は取り除く", () => {
+    const raw = [
+      { id: "ok", name: "A", enabled: true, text: "あ", animation: "no-such-animation", override: { text: { fillColor: "#fff", customText: "x", evil: { a: 1 } }, outline: { style: "black" }, animation: { type: "spin", speed: "fast" } } },
+      { id: "BAD ID", name: "B", enabled: true, text: "", animation: "none" },
+      { id: "ok", name: "dup", enabled: true, text: "", animation: "none" },
+      { id: "x2", name: 5, enabled: true, text: "", animation: "none" },
+      "string",
+      null,
+    ];
+    expect(reviveSetItems(raw, known)).toEqual([{ id: "ok", name: "A", enabled: true, text: "あ", animation: "none", override: { text: { fillColor: "#fff" }, animation: { speed: "fast" } } }]);
+    expect(reviveSetItems("nope", known)).toBeNull();
+    expect(reviveSetItems([], known)).toBeNull();
+  });
+  it("使う数が上限を超えていたら、超えた分は使わないに戻す", () => {
+    const raw = Array.from({ length: 14 }, (_, i) => ({ id: `a${i}`, name: `n${i}`, enabled: true, text: "", animation: "none" }));
+    const out = reviveSetItems(raw, known)!;
+    expect(out).toHaveLength(14);
+    expect(enabledCount(out)).toBe(SET_MAX_ENABLED);
   });
 });
