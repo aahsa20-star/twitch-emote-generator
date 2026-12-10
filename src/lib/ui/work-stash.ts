@@ -47,6 +47,11 @@ export interface WorkStash {
   step: StudioStep;
   tool: string;
   sub: StashedFile | null;
+  /**
+   * docs/14 §B: セット作成の状態（任意。無い記録は「1つ作る」として復元する）。
+   * 中身は読み戻すときに `reviveSetItems` で検査する。ここでは形だけ見る。
+   */
+  set?: { mode: "single" | "set"; items: unknown[] };
 }
 
 export type StashLookup = { status: "none" } | { status: "expired" } | { status: "ok"; stash: WorkStash };
@@ -58,6 +63,12 @@ function isStashedFile(v: unknown): v is StashedFile {
   if (!v || typeof v !== "object") return false;
   const f = v as Record<string, unknown>;
   return typeof Blob !== "undefined" && f.blob instanceof Blob && typeof f.name === "string" && typeof f.type === "string";
+}
+
+function isStashedSet(v: unknown): boolean {
+  if (!v || typeof v !== "object") return false;
+  const r = v as Record<string, unknown>;
+  return (r.mode === "single" || r.mode === "set") && Array.isArray(r.items);
 }
 
 /** Structural check of a record read back from storage (pure). */
@@ -80,7 +91,8 @@ export function isWorkStash(v: unknown): v is WorkStash {
     MODES.includes(s.exportMode as ExportMode) &&
     [1, 2, 3, 4].includes(s.step as number) &&
     typeof s.tool === "string" &&
-    (s.sub === null || isStashedFile(s.sub))
+    (s.sub === null || isStashedFile(s.sub)) &&
+    (s.set === undefined || isStashedSet(s.set))
   );
 }
 

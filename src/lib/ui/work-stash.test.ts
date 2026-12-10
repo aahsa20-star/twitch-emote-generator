@@ -38,6 +38,13 @@ describe("work stash (docs/14 §A-4)", () => {
     expect(classifyStash(stash(), NOW)).toMatchObject({ status: "ok" });
   });
 
+  it("accepts records with or without the set state, and rejects a malformed one (docs/14 §B)", () => {
+    expect(isWorkStash(stash({ set: { mode: "set", items: [{ id: "kusa" }] } }))).toBe(true);
+    expect(isWorkStash(stash({ set: { mode: "single", items: [] } }))).toBe(true);
+    expect(isWorkStash({ ...stash(), set: { mode: "other", items: [] } })).toBe(false);
+    expect(isWorkStash({ ...stash(), set: { mode: "set", items: "x" } })).toBe(false);
+  });
+
   it("reports an expired record as expired (A06)", () => {
     expect(classifyStash(stash({ savedAt: NOW - STASH_TTL_MS - 1 }), NOW)).toEqual({ status: "expired" });
   });

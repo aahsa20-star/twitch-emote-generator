@@ -10,7 +10,7 @@ import PreviewArea from "./PreviewArea";
 import ExportPanel from "./ExportPanel";
 import SetBuilder from "./SetBuilder";
 import SetExportPanel from "./SetExportPanel";
-import { initialSetItems, SET_MAX_ENABLED, SET_MAX_ENABLED_LOW_MEMORY, type EmoteSetItem } from "@/lib/set/emote-set";
+import { initialSetItems, reviveSetItems, SET_MAX_ENABLED, SET_MAX_ENABLED_LOW_MEMORY, type EmoteSetItem } from "@/lib/set/emote-set";
 import MobileDock from "./MobileDock";
 import StepNav from "./StepNav";
 import VideoFaceExtractor from "./VideoFaceExtractor";
@@ -338,9 +338,9 @@ export default function EmoteGenerator({ registerBrandHandler }: { registerBrand
   // ---- docs/14 §A-4: keep the work across the Twitch login round trip ----
   // Latest studio state for the collector (a ref, so the registered function
   // never goes stale and registering does not depend on every state value).
-  const stashStateRef = useRef({ confirmed, sourceFile, bgRemovedCanvas, skipBgRemoval, bgRemovalQuality, config, exportMode, step, tool, subFile, isAnimated: isGifSource || isVideoSource });
+  const stashStateRef = useRef({ confirmed, sourceFile, bgRemovedCanvas, skipBgRemoval, bgRemovalQuality, config, exportMode, step, tool, subFile, isAnimated: isGifSource || isVideoSource, makeMode, setItems });
   useEffect(() => {
-    stashStateRef.current = { confirmed, sourceFile, bgRemovedCanvas, skipBgRemoval, bgRemovalQuality, config, exportMode, step, tool, subFile, isAnimated: isGifSource || isVideoSource };
+    stashStateRef.current = { confirmed, sourceFile, bgRemovedCanvas, skipBgRemoval, bgRemovalQuality, config, exportMode, step, tool, subFile, isAnimated: isGifSource || isVideoSource, makeMode, setItems };
   });
 
   useEffect(() => {
@@ -367,6 +367,7 @@ export default function EmoteGenerator({ registerBrandHandler }: { registerBrand
         step: st.step,
         tool: st.tool,
         sub: st.subFile ? stashFile(st.subFile) : null,
+        set: { mode: st.makeMode, items: st.setItems },
       };
     });
     return () => setStashCollector(null);
@@ -395,6 +396,12 @@ export default function EmoteGenerator({ registerBrandHandler }: { registerBrand
       setExportMode(s.exportMode);
       if ((TOOLS as readonly string[]).includes(s.tool)) setTool(s.tool as EditorTool);
       if (s.sub) handleSubImageSelected(reviveFile(s.sub));
+      if (s.set) {
+        // docs/14 §B: セットの中身も引き継ぐ（検査してから。壊れていれば初期状態のまま）
+        const revived = reviveSetItems(s.set.items, new Set(ANIMATION_LIST.map((a) => a.id)));
+        if (revived) setSetItems(revived);
+        if (s.set.mode === "set" && s.kind === "image") setMakeMode("set");
+      }
 
       if (s.kind === "video") {
         // Decoded frames are not kept; the trim has to be confirmed again.

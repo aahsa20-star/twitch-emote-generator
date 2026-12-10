@@ -191,3 +191,68 @@ export function removeSetItem(items: readonly EmoteSetItem[], id: string): Emote
 export function setOutputKey(base: EmoteConfig, items: readonly EmoteSetItem[], platform: string, sourceVersion: number, watermark: boolean): string {
   return JSON.stringify([platform, sourceVersion, watermark, base, items.filter((i) => i.enabled)]);
 }
+
+// ---- 登録前チェック（セット用、docs/14 §C-2 の容量・フレーム数だけ） ----
+
+export interface SetFileSize {
+  itemId: string;
+  size: number;
+  format: FileFormat;
+  bytes: number;
+}
+export interface SetOverLimit extends SetFileSize {
+  maxBytes: number;
+}
+
+/** 上限を確認済みのサービスだけ判定する。limits が無ければ null（= 表示しない）。 */
+export function findOverLimit(files: readonly SetFileSize[], limits: { pngMaxBytes?: number; gifMaxBytes?: number } | undefined): SetOverLimit[] | null {
+  if (!limits || (limits.pngMaxBytes === undefined && limits.gifMaxBytes === undefined)) return null;
+  const out: SetOverLimit[] = [];
+  for (const f of files) {
+    const maxBytes = f.format === "gif" ? limits.gifMaxBytes : limits.pngMaxBytes;
+    if (maxBytes !== undefined && f.bytes > maxBytes) out.push({ ...f, maxBytes });
+  }
+  return out;
+}
+
+// ---- ログイン往復の引き継ぎ（docs/14 §A-4）: 保存した内容を読み戻すときの検査 ----
+
+const OVERRIDE_KEYS = ["text", "animation"] as const;
+
+/**
+ * 端末に退避したセットの中身を検査して作り直す。形が合わない項目・知らない動きは捨て、
+ * 個別設定は text / animation の値だけ残す。1 件も残らなければ null。
+ */
+export function reviveSetItems(raw: unknown, knownAnimations: ReadonlySet<string>): EmoteSetItem[] | null {
+  if (!Array.isArray(raw)) return null;
+  const out: EmoteSetItem[] = [];
+  const seen = new Set<string>();
+  for (const v of raw.slice(0, SET_MAX_ITEMS)) {
+    if (!v || typeof v !== "object") continue;
+    const r = v as Record<string, unknown>;
+    if (typeof r.id !== "string" || !/^[a-z0-9]{1,24}$/.test(r.id) || seen.has(r.id)) continue;
+    if (typeof r.name !== "string" || typeof r.text !== "string" || typeof r.enabled !== "boolean" || typeof r.animation !== "string") continue;
+    const animation = (r.animation === "none" || knownAnimations.has(r.animation) ? r.animation : "none") as AnimationType;
+    const item: EmoteSetItem = { id: r.id, name: r.name.slice(0, 16), enabled: r.enabled, text: Array.from(r.text).slice(0, SET_TEXT_MAX).join(""), animation };
+    if (r.override && typeof r.override === "object") {
+      const override: Record<string, Record<string, string | number>> = {};
+      for (const key of OVERRIDE_KEYS) {
+        const group = (r.override as Record<string, unknown>)[key];
+        if (!group || typeof group !== "object") continue;
+        const clean: Record<string, string | number> = {};
+        for (const [k, val] of Object.entries(group as Record<string, unknown>)) {
+          if (k === "type" || k === "customText" || k === "preset") continue; // 文字と動きは項目側が持つ
+          if (typeof val === "string" || (typeof val === "number" && Number.isFinite(val))) clean[k] = val;
+        }
+        if (Object.keys(clean).length) override[key] = clean;
+      }
+      if (Object.keys(override).length) item.override = override as PartialEmoteConfig;
+    }
+    seen.add(item.id);
+    out.push(item);
+  }
+  if (out.length === 0) return null;
+  // 使う数が上限を超えていたら、超えた分は「使わない」に戻す
+  let used = 0;
+  return out.map((i) => (i.enabled && ++used > SET_MAX_ENABLED ? { ...i, enabled: false } : i));
+}

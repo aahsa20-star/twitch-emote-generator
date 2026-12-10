@@ -122,8 +122,10 @@ PREVIEW_FIRST_ENABLED # 体験先行（default false、本番で true 明示）�
 - 出力は保存を押してから `src/lib/set/render.ts` が 1 項目ずつ既存の生成経路（`processEmote` / `generateGif`）で作る。新しい画像処理を足さない
 - 保存は `SetExportPanel.tsx`。項目ごとに `/api/download-check` を 1 回（`MAX_FILES_PER_REQUEST` は上げない）、1 つでも拒否なら ZIP を作らない。`setOutputKey` が変わったら準備を中止し、古い出力を保存しない
 - ZIP の構成は `planSetFiles` / `setZipPath`（`{別名}/{別名}_{サイズ}.{形式}`、動きなしは PNG）
-- 選べない場合: GIF・動画素材、trial（理由を表示）。iOS はセットの ZIP 保存を実機確認するまで出さない
-- 未実装: B-7 バッジの段階セット、ログイン往復でのセット内容の引き継ぎ、セットへの登録前チェック
+- 保存は 2 段階: 「準備する」（照会 + 生成）→ 容量チェック（`findOverLimit`、上限を確認済みのサービスのみ）と「軽くする」→ 保存。準備済みの出力は `setOutputKey` が同じ間だけ有効
+- 選べない場合: GIF・動画素材、trial（理由を表示）。iOS は ZIP を使わず、準備済みのファイルを 1 つずつ開く（ZIP 保存を成功扱いで出さない）
+- ログイン往復: `work-stash` の `set`（任意）に退避し、復元時は `reviveSetItems` で検査してから使う
+- **バッジの段階セット**（§B-7）: `src/lib/set/badge-tiers.ts` + `settings/BadgeTierSet.tsx`。段階で変わるのは背景色と縁の色だけ。段階の状態は `MoreSettings`（常設）が持つ。段階ごとに download-check を照会。25KB 上限は `BADGE_MAX_BYTES`（公式確認済み）
 
 ## DB テーブル
 なし。2026-09（コミット A）で Supabase を撤去。旧テーブル（templates / likes / custom_animations / animation_likes / animation_reports / ai_animation_logs）のデータは旧プロジェクトに残存している可能性があるが、アプリからは接続しない。
